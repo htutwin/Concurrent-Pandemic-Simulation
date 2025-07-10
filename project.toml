@@ -1,6 +1,6 @@
 # This name will show up in the leader board of Mission Control
 # https://missioncontrol.pseuco.com/#/leaderboard
-team-name = "frenzied fleas"
+team-name = "<h4>Frenzied Fleas</h4>"
 
 # The programming language you use: either "java" or "rust"
 language = "java"
