@@ -11,6 +11,21 @@ import com.pseuco.cp25.model.XY;
  */
 public class Utils {
 
+    static Rectangle getPaddedRectangle(Rectangle base, int padding, XY gridSize) {
+        XY topLeft = base.getTopLeft();
+        XY bottomRight = base.getBottomRight();
+        XY topLeftPad = new XY(
+            Math.max(0, topLeft.getX() - padding),
+            Math.max(0, topLeft.getY() - padding)
+        );
+        XY bottomRightPad = new XY(
+            Math.min(gridSize.getX(), bottomRight.getX() + padding),
+            Math.min(gridSize.getY(), bottomRight.getY() + padding)
+        );
+        Rectangle paddedRectangle = new Rectangle(topLeftPad, bottomRightPad.sub(topLeftPad));
+        return paddedRectangle;   
+    }
+
     static private class PatchesIterator implements Iterator<Rectangle> {
 
         private final Scenario scenario;
