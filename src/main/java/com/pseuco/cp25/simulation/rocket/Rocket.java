@@ -43,6 +43,7 @@ public class Rocket implements Simulation {
 
     public Rocket(Scenario scenario, int padding, Validator validator) throws InsufficientPaddingException {
         this.scenario = scenario;
+        padding = 1000;
         this.k = calculateMaxK(padding, scenario.getParameters().getInfectionRadius(), scenario.getParameters().getIncubationTime());
         this.padding = padding;
         System.out.printf("[Start]\nPadding: %d, K: {%d}\nGrid: %s\n\n", padding, k, scenario.getGrid());
@@ -95,10 +96,23 @@ public class Rocket implements Simulation {
 
             System.out.printf("Added %d people, %d neighbours to patch %d\n", patchPeople.size(), patchNeighbours.size(), patch.patchId);
         }
+
+        for (Patch patch : patches) {
+            patch.connectNeighbours();
+        }
     }
 
     @Override
     public void run() {
+        Person p1 = new Person(0,  patches.get(0), scenario.getParameters(), scenario.getPopulation().get(0));
+        Person p2 = new Person(0,  patches.get(0), scenario.getParameters(), scenario.getPopulation().get(0));
+
+        System.out.printf("P1 state: %s, P2: state: %s\n", p1.getInfo().getSeed(), p2.getInfo().getSeed());
+        p1.tick();
+        p2.tick();
+        System.out.printf("P1 state: %s, P2: state: %s\n", p1.getInfo().getSeed(), p2.getInfo().getSeed());
+
+
         System.out.printf("[Run] Running async!\n");
 
         ExecutorService executor = Executors.newFixedThreadPool(patches.size());
