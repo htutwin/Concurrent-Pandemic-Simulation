@@ -39,7 +39,7 @@ public class Person {
             try {
                 this.messageDigest = MessageDigest.getInstance("SHA-256");
             } catch (NoSuchAlgorithmException error) {
-                throw new RuntimeException(error);
+                throw new RuntimeException(error);  
             }
             this.parameters = parameters;
             this.digest = seed;
@@ -291,9 +291,17 @@ public class Person {
         final XY velocity = this.direction.getVector().add(acceleration.getVector()).limit(-1, 1);
         final XY newPosition = this.position.add(velocity);
 
+        // if (name.equals("Zombie4")) {
+        //     System.out.printf("ZOMBIE4 going to pos %s\n", newPosition);
+        // }
+
         // check whether we would would bump into a wall
         if (!this.context.getGrid().contains(newPosition)) {
             this.direction = Direction.NONE;
+            // if (name.equals("Zombie4")) {
+            //     System.out.printf("WOULD BUMP INTO WALL\n");
+            // }
+
             return;
         }
 
@@ -302,6 +310,9 @@ public class Person {
                 (Rectangle rectangle) -> rectangle.contains(newPosition)
         )) {
             this.direction = Direction.NONE;
+            // if (name.equals("Zombie4")) {
+            //     System.out.printf("WOULD BUMP INTO OBSTAL\n");
+            // }
             return;
         }
 
@@ -312,6 +323,9 @@ public class Person {
                 && person.getGhostPosition().equals(newPosition))
         )) {
             this.direction = Direction.NONE;
+            // if (name.equals("Zombie4")) {
+            //     System.out.printf("WOULD BUMP INTO PERSON\n");
+            // }
             return;
         }
 

@@ -52,7 +52,7 @@ public class Patch implements Runnable, Context {
 
     public Patch(int patchId, int k, Rectangle realRect, Rectangle paddedRect, Scenario scenario, Validator validator) {
         this.patchId = patchId;
-        this.k = 1;
+        this.k = k;
         this.realRect = realRect;
         this.paddedRect = paddedRect;
         this.scenario = scenario;
@@ -87,15 +87,6 @@ public class Patch implements Runnable, Context {
 
     private void takeSnapshot() {
         ownSnapshot = new Snapshot(population.stream().filter(p -> realRect.contains(p.getPosition())).toList());
-
-        if (tick == 50) {
-            for (var p : ownSnapshot.people) {
-                if (p.getName().equals("Zombie4")) {
-                        System.out.printf("Patch %d is sending [%s] with rngstate=%s\n", patchId, p.getName(), p.getInfo().getSeed());
-
-                }
-            }
-        }
     }
 
     private void sendToNeighbors() {
@@ -122,53 +113,38 @@ public class Patch implements Runnable, Context {
     }
 
     private void synchronize(Map<Patch, Snapshot> neighborSnapshots) {
+        population.removeIf(p -> !paddedRect.contains(p.getPosition()));
         for (var snapshot : neighborSnapshots.values()) {
             for (var person : snapshot.people) {
-                if (!realRect.contains(person.getPosition()) && paddedRect.contains(person.getPosition())) {
+                if (paddedRect.contains(person.getPosition())) {
                     boolean doSync = true;
                     for (var ourPerson : population) {
                         if (ourPerson.getId() == person.getId()) {
-                            if (realRect.contains(ourPerson.getPosition())) {
-                                doSync = false;
-                                break;
-                            }
-                            if (!(ourPerson.getState().equals(person.getState()))) {
-                                System.out.printf("OFFSYNC! tick=%d id=%d\n", tick, ourPerson.getId());
-                                System.out.printf("Person A state: %s\n", ourPerson.getInfo().getSeed());
-                                System.out.printf("Person B state: %s\n", person.getInfo().getSeed());
-                            }
-                            // if (ourPerson.getPosition().getX() != person.getPosition().getX() || ourPerson.getPosition().getY() != person.getPosition().getY()) {
-                                // System.out.printf("OFFSYNC! tick=%d id=%d, our_pos=%s, their_pos=%s\n", tick, ourPerson.getId(), ourPerson.getPosition(), person.getPosition());
+                            // if (realRect.contains(ourPerson.getPosition())) {
+                            //     doSync = false;
+                            //     break;
+                            // }
+                            // if (!(ourPerson.getPosition().equals(person.getPosition()))) {
+                            //     System.out.printf("OFFSYNC! tick=%d id=%d\n", tick, ourPerson.getId());
+                            //     System.out.printf("Person A state: %s\n", ourPerson.getPosition());
+                            //     System.out.printf("Person B state: %s\n", person.getPosition());
                             // }
                         }
                     }
-                    // if ()
-                    // if (p.)
                     if (doSync) {
-                        // List<PersonInfo> populationCopy = population.stream().map(p -> p.getInfo()).toList();
-                        for (var p : population) {
-                            if (p.getId() == person.getId() && p.getName().equals("Zombie4")) {
-                                System.out.printf("Patch %d tick %d wants to replace %s with rngstate=%s with outside guy with rngstate=%s\n", patchId, tick, p.getName(), p.getInfo().getSeed(), person.getInfo().getSeed());
+                        if (tick > 397 && tick < 401) {
+                            for (var p : population) {
+                                //&& p.getName().equals("Zombie4")
+                                if (p.getId() == person.getId() && !p.getPosition().equals(person.getPosition()) && p.getName().equals("Jannis")) {
+                                    System.out.printf("Patch %d tick %d wants to replace %s with pos=%s with outside guy with pos=%s\n", patchId, tick, p.getName(), p.getPosition(), person.getPosition());
+                                }
                             }
                         }
                         population.removeIf(p -> p.getId() == person.getId());
                         population.add(person.clone(this));
-                        for (var p : population) {
-                            if (p.getId() == person.getId() && p.getName().equals("Zombie4")) {
-                                 System.out.printf("Patch %d wants to replace %s with rngstate=%s [after]\n", patchId, p.getName(), p.getInfo().getSeed());
-                            }
-                        }
-                        // List<PersonInfo> newPopulation = population.stream().map(p -> p.getInfo()).toList();
-                        // for (var previousInfo : populationCopy) {
-                        //     if (previousInfo.)
-                        //     int test = 0;
-                        //     for (var currentInfo : newPopulation) {
-                        //         if (previousInfo.getName().equals(currentInfo.getName())) {
-                        //             test += 1;
-                        //             if (!previousInfo.equals(currentInfo)) {
-                        //                 System.out.printf("!!!!! name=%s seedA=%s, seedB=%s %d \n", previousInfo.getName(), previousInfo.getSeed(), currentInfo.getSeed(),test);
-                        //             }
-                        //         }
+                        // for (var p : population) {
+                        //     if (p.getId() == person.getId()) {
+                        //         System.out.printf("Patch %d tick %d wants to replace %s with pos=%s with outside guy with pos=%s [after]\n", patchId, tick, p.getName(), p.getPosition(), person.getPosition());
                         //     }
                         // }
                     }
@@ -195,15 +171,16 @@ public class Patch implements Runnable, Context {
     @Override
     public void run() {
         while (tick < scenario.getTicks()) {
-            if (tick == 0) {
-
-            for (var p : population) {
-                if (p.getName().equals("Zombie4")) {
-                    System.out.printf("PRE TICK rngstate=%s\n", p.getInfo().getSeed());
+            validator.onPatchTick(tick, patchId);
+            
+            if (tick > 397 && tick < 402) {
+                for (Person person : this.population) {
+                    if (person.getName().equals("Jannis")) {
+                        boolean isReal = realRect.contains(person.getPosition());
+                        System.out.printf("BEFORE %s Patch %d tick %d, Jannis at pos=%s %s\n", isReal ? "REAL" : "OUTSIDE", patchId, tick, person.getPosition(), toHex(person.getInfo().getSeed()));
+                    }
                 }
             }
-        }
-            validator.onPatchTick(tick, patchId);
             Map<String, Integer> nameToIndex = new HashMap<>();
             var referenceList = scenario.getPopulation();
             for (int j = 0; j < referenceList.size(); j++) {
@@ -215,6 +192,15 @@ public class Patch implements Runnable, Context {
                 // if this were a patch, the `onPersonTick` method should be called here
                 validator.onPersonTick(tick, patchId, person.getId());
                 person.tick();
+            }
+
+            if (tick > 397 && tick < 402) {
+                for (Person person : this.population) {
+                    if (person.getName().equals("Jannis")) {
+                        boolean isReal = realRect.contains(person.getPosition());
+                        System.out.printf("AFTER %s Patch %d tick %d, Jannis at pos=%s %s\n", isReal ? "REAL" : "OUTSIDE", patchId, tick, person.getPosition(), toHex(person.getInfo().getSeed()));
+                    }
+                }
             }
 
             // bust the ghosts of all persons
@@ -241,23 +227,12 @@ public class Patch implements Runnable, Context {
                 }
             }
             
-            if (tick == 0) {
-                System.out.printf("Patch=%d reached tick 50\n", patchId);
-                for (var p : population) {
-                    if (p.getName().equals("Zombie4")) {
-                        System.out.printf("POST TICK rngstate=%s\n", p.getInfo().getSeed());
-                    }
-                }
-            }
-            if (tick > -1 && tick < 2) {
-                System.out.printf("Patch=%d started syncing on tick=%d\n", patchId, tick);
-                
-                // // Sync here
+            if ((tick + 1) % k == 0) {
+                // sync
                 takeSnapshot();
                 sendToNeighbors();
                 Map<Patch, Snapshot> neighborSnapshots = waitForNeighborSnapshots();
                 synchronize(neighborSnapshots);
-                System.out.printf("Patch=%d ended syncing on tick=%d\n", patchId, tick);
             }
 
             SaveTraceEntry();
@@ -271,5 +246,18 @@ public class Patch implements Runnable, Context {
                         .filter(p -> realRect.contains(p.getPosition()))
                         .map(Person::getInfo).toList();
         traceEntries.add(new TraceEntry(infos));
+    }
+
+    public static String toHex(byte[] bytes) {
+        char[] hexArray = "0123456789abcdef".toCharArray();
+        char[] hexChars = new char[bytes.length * 2];
+
+        for (int j = 0; j < bytes.length; j++) {
+            int v = bytes[j] & 0xFF; // Convert signed byte to unsigned int
+            hexChars[j * 2] = hexArray[v >>> 4];      // High nibble
+            hexChars[j * 2 + 1] = hexArray[v & 0x0F];  // Low nibble
+        }
+
+        return new String(hexChars);
     }
 }

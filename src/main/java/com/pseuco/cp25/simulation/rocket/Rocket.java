@@ -14,12 +14,15 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
+import com.pseuco.cp25.model.InfectionState;
 import com.pseuco.cp25.model.Output;
 import com.pseuco.cp25.model.Parameters;
 import com.pseuco.cp25.model.Partition;
 import com.pseuco.cp25.model.PersonInfo;
+import com.pseuco.cp25.model.Query;
 import com.pseuco.cp25.model.Rectangle;
 import com.pseuco.cp25.model.Scenario;
+import com.pseuco.cp25.model.Statistics;
 import com.pseuco.cp25.model.TraceEntry;
 import com.pseuco.cp25.model.XY;
 import com.pseuco.cp25.simulation.common.Context;
@@ -39,11 +42,15 @@ public class Rocket implements Simulation {
     private final Scenario scenario;
     private final int k, padding;
     private final List<Patch> patches;
-    private final Map<Integer, Patch> patchById = new HashMap<>();
+    private final Map<String, List<Statistics>> statistics = new HashMap<>();
+
 
     public Rocket(Scenario scenario, int padding, Validator validator) throws InsufficientPaddingException {
         this.scenario = scenario;
-        padding = 1000;
+        for (String queryKey : scenario.getQueries().keySet()) {
+            this.statistics.put(queryKey, new ArrayList<>());
+        }
+
         this.k = calculateMaxK(padding, scenario.getParameters().getInfectionRadius(), scenario.getParameters().getIncubationTime());
         this.padding = padding;
         System.out.printf("[Start]\nPadding: %d, K: {%d}\nGrid: %s\n\n", padding, k, scenario.getGrid());
@@ -102,19 +109,32 @@ public class Rocket implements Simulation {
         }
     }
 
+    private void extendStatistics(List<PersonInfo> tracePersons) {
+        for (Map.Entry<String, Query> entry : this.scenario.getQueries().entrySet()) {
+            final Query query = entry.getValue();
+            this.statistics.get(entry.getKey()).add(new Statistics(
+                    tracePersons.stream().filter(
+                            p -> p.getInfectionState().getState() == InfectionState.State.SUSCEPTIBLE
+                            && query.getArea().contains(p.getPosition())
+                    ).count(),
+                    tracePersons.stream().filter(
+                            p -> p.getInfectionState().getState() == InfectionState.State.INFECTED
+                            && query.getArea().contains(p.getPosition())
+                    ).count(),
+                    tracePersons.stream().filter(
+                            p -> p.getInfectionState().getState() == InfectionState.State.INFECTIOUS
+                            && query.getArea().contains(p.getPosition())
+                    ).count(),
+                    tracePersons.stream().filter(
+                            p -> p.getInfectionState().getState() == InfectionState.State.RECOVERED
+                            && query.getArea().contains(p.getPosition())
+                    ).count()
+            ));
+        }
+    }
+
     @Override
     public void run() {
-        Person p1 = new Person(0,  patches.get(0), scenario.getParameters(), scenario.getPopulation().get(0));
-        Person p2 = new Person(0,  patches.get(0), scenario.getParameters(), scenario.getPopulation().get(0));
-
-        System.out.printf("P1 state: %s, P2: state: %s\n", p1.getInfo().getSeed(), p2.getInfo().getSeed());
-        p1.tick();
-        p2.tick();
-        System.out.printf("P1 state: %s, P2: state: %s\n", p1.getInfo().getSeed(), p2.getInfo().getSeed());
-
-
-        System.out.printf("[Run] Running async!\n");
-
         ExecutorService executor = Executors.newFixedThreadPool(patches.size());
         List<Future<?>> futures = new ArrayList<>();
         for (Patch p : patches)
@@ -149,6 +169,7 @@ public class Rocket implements Simulation {
                 for (Patch p : patches) {
                     tracePersons.addAll(p.traceEntries.get(i).getPopulation());
                 }
+                // tracePersons.addAll(patches.get(0).traceEntries.get(i).getPopulation());
                 Map<String, Integer> nameToIndex = new HashMap<>();
                 var referenceList = scenario.getPopulation();
                 for (int j = 0; j < referenceList.size(); j++) {
@@ -157,9 +178,10 @@ public class Rocket implements Simulation {
 
                 tracePersons.sort(Comparator.comparingInt(p -> nameToIndex.get(p.getName())));
             }
+            extendStatistics(tracePersons);
             trace.add(new TraceEntry(tracePersons));
         }
-        return new Output(scenario, trace, new HashMap<>());
+        return new Output(scenario, trace, statistics);
     }
 
     private int calculateMaxK(int padding, int infectionRadius, int incubationTime)
