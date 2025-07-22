@@ -72,17 +72,26 @@ public class Patch implements Runnable, Context {
         tick = 0;
 
         for (Patch neighbor : neighbours) {
-            inboxes.put(neighbor, new ArrayBlockingQueue<>(1));
+            BlockingQueue<Snapshot> inbox = new ArrayBlockingQueue<>(1);
+            inboxes.put(neighbor, inbox);
+            neighbor.registerInboxFrom(this, inbox);  // Tell neighbor how to send to me
         }
 
         // Create zero trace
         SaveTraceEntry();
     }
 
-    public void connectNeighbours() {
-        for (Patch neighbour : neighbours) {
-            this.outboxes.put(neighbour, neighbour.inboxes.get(this));
-        }
+    // public void connectNeighbours() {
+    //     for (Patch neighbour : neighbours) {
+    //         System.out.println(neighbour.inboxes);
+    //         System.out.println(this.outboxes);
+    //         if (this.outboxes == null) 
+    //         this.outboxes.put(neighbour, neighbour.inboxes.get(this));
+    //     }
+    // }
+
+    public void registerInboxFrom(Patch sender, BlockingQueue<Snapshot> inbox) {
+        outboxes.put(sender, inbox);
     }
 
     private void takeSnapshot() {

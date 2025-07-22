@@ -95,7 +95,14 @@ public class Rocket implements Simulation {
             for (Patch otherPatch : patches) {
                 if (patch == otherPatch) continue;
                 if (patch.paddedRect.overlaps(otherPatch.realRect)) {
-                    patchNeighbours.add(otherPatch);
+                    // Check propagation
+                    Rectangle rectInsideOther = patch.paddedRect.intersect(otherPatch.realRect);
+                    if (com.pseuco.cp25.simulation.common.Utils.mayPropagateFrom(scenario, rectInsideOther, patch.realRect)) {
+                        // System.out.println(otherPatch);
+                        patchNeighbours.add(otherPatch);
+                    } else {
+                        System.out.printf("Can't propagate from patch %d to inside of %d\n", otherPatch.patchId, patch.patchId);
+                    }
                 }
             }
             
@@ -104,9 +111,9 @@ public class Rocket implements Simulation {
             System.out.printf("Added %d people, %d neighbours to patch %d\n", patchPeople.size(), patchNeighbours.size(), patch.patchId);
         }
 
-        for (Patch patch : patches) {
-            patch.connectNeighbours();
-        }
+        // for (Patch patch : patches) {
+        //     patch.connectNeighbours();
+        // }
     }
 
     private void extendStatistics(List<PersonInfo> tracePersons) {
