@@ -58,7 +58,7 @@ public class Rocket implements Simulation {
         while (patchesIterator.hasNext()) {
             Rectangle realRect = patchesIterator.next();
             Rectangle paddedRect = Utils.getPaddedRectangle(realRect, padding, gridSize);
-            Patch patch = new Patch(patchId++, realRect, paddedRect, scenario);
+            Patch patch = new Patch(patchId++, k, realRect, paddedRect, scenario, validator);
             
             System.out.printf("[Patch %d]: Real: %s, Padded: %s\n", patchId - 1, realRect, paddedRect);
             
@@ -99,7 +99,26 @@ public class Rocket implements Simulation {
 
     @Override
     public void run() {
-        
+        System.out.printf("[Run] Running async!\n");
+
+        ExecutorService executor = Executors.newFixedThreadPool(patches.size());
+        List<Future<?>> futures = new ArrayList<>();
+        for (Patch p : patches)
+            futures.add(executor.submit(p));
+        for (Future<?> f : futures) {
+            try {
+                f.get();
+            } catch (Exception e) {
+                e.printStackTrace();
+                throw new RuntimeException("Patch failed", e);
+            }
+        }
+        executor.shutdown();
+        // System.out.printf("[Run] Running sychronously!\n");
+        // for (Patch patch : patches) {
+            // patch.run();
+        // }
+        System.out.printf("[Done] All patches done!\n");
     }
 
     @Override
