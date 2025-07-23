@@ -47,9 +47,6 @@ public class Rocket implements Simulation {
 
     public Rocket(Scenario scenario, int padding, Validator validator) throws InsufficientPaddingException {
         this.scenario = scenario;
-        for (String queryKey : scenario.getQueries().keySet()) {
-            this.statistics.put(queryKey, new ArrayList<>());
-        }
 
         this.k = calculateMaxK(padding, scenario.getParameters().getInfectionRadius(), scenario.getParameters().getIncubationTime());
         this.padding = padding;
@@ -116,29 +113,29 @@ public class Rocket implements Simulation {
         // }
     }
 
-    private void extendStatistics(List<PersonInfo> tracePersons) {
-        for (Map.Entry<String, Query> entry : this.scenario.getQueries().entrySet()) {
-            final Query query = entry.getValue();
-            this.statistics.get(entry.getKey()).add(new Statistics(
-                    tracePersons.stream().filter(
-                            p -> p.getInfectionState().getState() == InfectionState.State.SUSCEPTIBLE
-                            && query.getArea().contains(p.getPosition())
-                    ).count(),
-                    tracePersons.stream().filter(
-                            p -> p.getInfectionState().getState() == InfectionState.State.INFECTED
-                            && query.getArea().contains(p.getPosition())
-                    ).count(),
-                    tracePersons.stream().filter(
-                            p -> p.getInfectionState().getState() == InfectionState.State.INFECTIOUS
-                            && query.getArea().contains(p.getPosition())
-                    ).count(),
-                    tracePersons.stream().filter(
-                            p -> p.getInfectionState().getState() == InfectionState.State.RECOVERED
-                            && query.getArea().contains(p.getPosition())
-                    ).count()
-            ));
-        }
-    }
+    // private void extendStatistics(List<PersonInfo> tracePersons) {
+    //     for (Map.Entry<String, Query> entry : this.scenario.getQueries().entrySet()) {
+    //         final Query query = entry.getValue();
+    //         this.statistics.get(entry.getKey()).add(new Statistics(
+    //                 tracePersons.stream().filter(
+    //                         p -> p.getInfectionState().getState() == InfectionState.State.SUSCEPTIBLE
+    //                         && query.getArea().contains(p.getPosition())
+    //                 ).count(),
+    //                 tracePersons.stream().filter(
+    //                         p -> p.getInfectionState().getState() == InfectionState.State.INFECTED
+    //                         && query.getArea().contains(p.getPosition())
+    //                 ).count(),
+    //                 tracePersons.stream().filter(
+    //                         p -> p.getInfectionState().getState() == InfectionState.State.INFECTIOUS
+    //                         && query.getArea().contains(p.getPosition())
+    //                 ).count(),
+    //                 tracePersons.stream().filter(
+    //                         p -> p.getInfectionState().getState() == InfectionState.State.RECOVERED
+    //                         && query.getArea().contains(p.getPosition())
+    //                 ).count()
+    //         ));
+    //     }
+    // }
 
     @Override
     public void run() {
@@ -169,24 +166,44 @@ public class Rocket implements Simulation {
         if (ticks < scenario.getTicks() + 1)
             System.out.printf("Patches have less traces than total ticks!!!\n");
 
+        Map<String, Integer> nameToIndex = new HashMap<>();
+        var referenceList = scenario.getPopulation();
+        for (int j = 0; j < referenceList.size(); j++) {
+            nameToIndex.put(referenceList.get(j).getName(), j);
+        }
+
         List<TraceEntry> trace = new ArrayList<>();
         for (int i = 0; i < scenario.getTicks() + 1; i++) {
-            List<PersonInfo> tracePersons = new ArrayList<>();
             if (i < patches.get(0).traceEntries.size()) {
+                List<PersonInfo> tracePersons = new ArrayList<>();
                 for (Patch p : patches) {
                     tracePersons.addAll(p.traceEntries.get(i).getPopulation());
                 }
                 // tracePersons.addAll(patches.get(0).traceEntries.get(i).getPopulation());
-                Map<String, Integer> nameToIndex = new HashMap<>();
-                var referenceList = scenario.getPopulation();
-                for (int j = 0; j < referenceList.size(); j++) {
-                    nameToIndex.put(referenceList.get(j).getName(), j);
-                }
 
                 tracePersons.sort(Comparator.comparingInt(p -> nameToIndex.get(p.getName())));
+                trace.add(new TraceEntry(tracePersons));
             }
-            extendStatistics(tracePersons);
-            trace.add(new TraceEntry(tracePersons));
+            
+            for (String key : scenario.getQueries().keySet()) {
+                List<Statistics> merged = new ArrayList<>();
+
+                for (int t = 0; t <= scenario.getTicks(); t++) {
+                    long sus = 0, inf = 0, ifs = 0, recov = 0;
+                    for (Patch patch : patches) {
+                        List<Statistics> localStats = patch.localStatistics.get(key);
+                        if (t < localStats.size()) {
+                            Statistics stats = localStats.get(t);
+                            sus += stats.getSusceptible();
+                            inf += stats.getInfected();
+                            ifs += stats.getInfectious();
+                            recov += stats.getRecovered();
+                        }
+                    }
+                    merged.add(new Statistics(sus, inf, ifs, recov));
+                }
+                statistics.put(key, merged);
+            }
         }
         return new Output(scenario, trace, statistics);
     }

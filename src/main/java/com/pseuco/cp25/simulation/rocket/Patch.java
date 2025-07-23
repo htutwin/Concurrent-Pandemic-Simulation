@@ -11,9 +11,12 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
+import com.pseuco.cp25.model.InfectionState;
 import com.pseuco.cp25.model.PersonInfo;
+import com.pseuco.cp25.model.Query;
 import com.pseuco.cp25.model.Rectangle;
 import com.pseuco.cp25.model.Scenario;
+import com.pseuco.cp25.model.Statistics;
 import com.pseuco.cp25.model.TraceEntry;
 import com.pseuco.cp25.model.XY;
 import com.pseuco.cp25.simulation.common.Context;
@@ -49,6 +52,7 @@ public class Patch implements Runnable, Context {
     private Snapshot ownSnapshot;
 
     public List<TraceEntry> traceEntries;
+    public Map<String, List<Statistics>> localStatistics;
 
     public Patch(int patchId, int k, Rectangle realRect, Rectangle paddedRect, Scenario scenario, Validator validator) {
         this.patchId = patchId;
@@ -61,11 +65,11 @@ public class Patch implements Runnable, Context {
 
     public void Setup(List<Person> population, List<Patch> neighbours) {
         this.population = population.stream().map(p -> p.clone(this)).collect(Collectors.toCollection(ArrayList::new));
-        for (var p : population) {
-            if (p.getName().equals("Zombie4")) {
-                System.out.printf("Patch %d initialized with [%s] with rngstate=%s\n", patchId, p.getName(), p.getInfo().getSeed());
-            }
-        }
+        // for (var p : population) {
+        //     if (p.getName().equals("Zombie4")) {
+        //         System.out.printf("Patch %d initialized with [%s] with rngstate=%s\n", patchId, p.getName(), p.getInfo().getSeed());
+        //     }
+        // }
 
         this.neighbours = neighbours;
         traceEntries = new ArrayList<>();
@@ -76,19 +80,14 @@ public class Patch implements Runnable, Context {
             inboxes.put(neighbor, inbox);
             neighbor.registerInboxFrom(this, inbox);  // Tell neighbor how to send to me
         }
+        this.localStatistics = new HashMap<>();
+        for (String key : scenario.getQueries().keySet()) {
+            this.localStatistics.put(key, new ArrayList<>());
+        }
 
         // Create zero trace
-        SaveTraceEntry();
+        saveTraceEntry();
     }
-
-    // public void connectNeighbours() {
-    //     for (Patch neighbour : neighbours) {
-    //         System.out.println(neighbour.inboxes);
-    //         System.out.println(this.outboxes);
-    //         if (this.outboxes == null) 
-    //         this.outboxes.put(neighbour, neighbour.inboxes.get(this));
-    //     }
-    // }
 
     public void registerInboxFrom(Patch sender, BlockingQueue<Snapshot> inbox) {
         outboxes.put(sender, inbox);
@@ -96,6 +95,35 @@ public class Patch implements Runnable, Context {
 
     private void takeSnapshot() {
         ownSnapshot = new Snapshot(population.stream().filter(p -> realRect.contains(p.getPosition())).toList());
+    }
+
+    private void computeStatistics() {
+        for (Map.Entry<String, Query> entry : scenario.getQueries().entrySet()) {
+            String key = entry.getKey();
+            Query query = entry.getValue();
+
+            long susceptible = population.stream().filter(
+                    p -> p.isSusceptible() && realRect.contains(p.getPosition()) &&
+                        query.getArea().contains(p.getPosition())
+            ).count();
+
+            long infected = population.stream().filter(
+                    p -> p.isInfected() && realRect.contains(p.getPosition()) &&
+                        query.getArea().contains(p.getPosition())
+            ).count();
+
+            long infectious = population.stream().filter(
+                    p -> p.isInfectious() && realRect.contains(p.getPosition()) &&
+                        query.getArea().contains(p.getPosition())
+            ).count();
+
+            long recovered = population.stream().filter(
+                    p -> p.isRecovered() && realRect.contains(p.getPosition()) &&
+                        query.getArea().contains(p.getPosition())
+            ).count();
+
+            this.localStatistics.get(key).add(new Statistics(susceptible, infected, infectious, recovered));
+        }
     }
 
     private void sendToNeighbors() {
@@ -141,14 +169,14 @@ public class Patch implements Runnable, Context {
                         }
                     }
                     if (doSync) {
-                        if (tick > 397 && tick < 401) {
-                            for (var p : population) {
-                                //&& p.getName().equals("Zombie4")
-                                if (p.getId() == person.getId() && !p.getPosition().equals(person.getPosition()) && p.getName().equals("Jannis")) {
-                                    System.out.printf("Patch %d tick %d wants to replace %s with pos=%s with outside guy with pos=%s\n", patchId, tick, p.getName(), p.getPosition(), person.getPosition());
-                                }
-                            }
-                        }
+                        // if (tick > 397 && tick < 401) {
+                        //     for (var p : population) {
+                        //         //&& p.getName().equals("Zombie4")
+                        //         if (p.getId() == person.getId() && !p.getPosition().equals(person.getPosition()) && p.getName().equals("Jannis")) {
+                        //             System.out.printf("Patch %d tick %d wants to replace %s with pos=%s with outside guy with pos=%s\n", patchId, tick, p.getName(), p.getPosition(), person.getPosition());
+                        //         }
+                        //     }
+                        // }
                         population.removeIf(p -> p.getId() == person.getId());
                         population.add(person.clone(this));
                         // for (var p : population) {
@@ -179,23 +207,22 @@ public class Patch implements Runnable, Context {
 
     @Override
     public void run() {
+        Map<String, Integer> nameToIndex = new HashMap<>();
+        var referenceList = scenario.getPopulation();
+        for (int j = 0; j < referenceList.size(); j++) {
+            nameToIndex.put(referenceList.get(j).getName(), j);
+        }
         while (tick < scenario.getTicks()) {
             validator.onPatchTick(tick, patchId);
             
-            if (tick > 397 && tick < 402) {
-                for (Person person : this.population) {
-                    if (person.getName().equals("Jannis")) {
-                        boolean isReal = realRect.contains(person.getPosition());
-                        System.out.printf("BEFORE %s Patch %d tick %d, Jannis at pos=%s %s\n", isReal ? "REAL" : "OUTSIDE", patchId, tick, person.getPosition(), toHex(person.getInfo().getSeed()));
-                    }
-                }
-            }
-            Map<String, Integer> nameToIndex = new HashMap<>();
-            var referenceList = scenario.getPopulation();
-            for (int j = 0; j < referenceList.size(); j++) {
-                nameToIndex.put(referenceList.get(j).getName(), j);
-            }
-
+            // if (tick > 397 && tick < 402) {
+            //     for (Person person : this.population) {
+            //         if (person.getName().equals("Jannis")) {
+            //             boolean isReal = realRect.contains(person.getPosition());
+            //             System.out.printf("BEFORE %s Patch %d tick %d, Jannis at pos=%s %s\n", isReal ? "REAL" : "OUTSIDE", patchId, tick, person.getPosition(), toHex(person.getInfo().getSeed()));
+            //         }
+            //     }
+            // }
             population.sort(Comparator.comparingInt(p -> nameToIndex.get(p.getName())));
             for (Person person : this.population) {
                 // if this were a patch, the `onPersonTick` method should be called here
@@ -203,14 +230,14 @@ public class Patch implements Runnable, Context {
                 person.tick();
             }
 
-            if (tick > 397 && tick < 402) {
-                for (Person person : this.population) {
-                    if (person.getName().equals("Jannis")) {
-                        boolean isReal = realRect.contains(person.getPosition());
-                        System.out.printf("AFTER %s Patch %d tick %d, Jannis at pos=%s %s\n", isReal ? "REAL" : "OUTSIDE", patchId, tick, person.getPosition(), toHex(person.getInfo().getSeed()));
-                    }
-                }
-            }
+            // if (tick > 397 && tick < 402) {
+            //     for (Person person : this.population) {
+            //         if (person.getName().equals("Jannis")) {
+            //             boolean isReal = realRect.contains(person.getPosition());
+            //             System.out.printf("AFTER %s Patch %d tick %d, Jannis at pos=%s %s\n", isReal ? "REAL" : "OUTSIDE", patchId, tick, person.getPosition(), toHex(person.getInfo().getSeed()));
+            //         }
+            //     }
+            // }
 
             // bust the ghosts of all persons
             this.population.stream().forEach(Person::bustGhost);
@@ -244,17 +271,21 @@ public class Patch implements Runnable, Context {
                 synchronize(neighborSnapshots);
             }
 
-            SaveTraceEntry();
+            saveTraceEntry();
+            
             tick++;
         }
     }
 
-    private void SaveTraceEntry() {
+    private void saveTraceEntry() {
         // Get info of people inside our actual region
-        List<PersonInfo> infos = population.stream()
-                        .filter(p -> realRect.contains(p.getPosition()))
-                        .map(Person::getInfo).toList();
-        traceEntries.add(new TraceEntry(infos));
+        if (scenario.getTrace()) {
+            List<PersonInfo> infos = population.stream()
+                            .filter(p -> realRect.contains(p.getPosition()))
+                            .map(Person::getInfo).toList();
+            traceEntries.add(new TraceEntry(infos));
+        }
+        computeStatistics();
     }
 
     public static String toHex(byte[] bytes) {
