@@ -66,9 +66,11 @@ public class Patch implements Runnable, Context {
         tick = 0;
 
         for (Patch neighbor : neighbours) {
-            BlockingQueue<Snapshot> inbox = new ArrayBlockingQueue<>(1);
-            inboxes.put(neighbor, inbox);
-            neighbor.registerInboxFrom(this, inbox);
+            inboxes.put(neighbor, new ArrayBlockingQueue<>(1));
+        }
+
+        for (Patch neighbor : neighbours) {
+            neighbor.provideInboxFor(this, inboxes.get(neighbor));
         }
         this.localStatistics = new HashMap<>();
         for (String key : scenario.getQueries().keySet()) {
@@ -79,8 +81,9 @@ public class Patch implements Runnable, Context {
         saveTraceEntry();
     }
 
-    public void registerInboxFrom(Patch sender, BlockingQueue<Snapshot> inbox) {
-        outboxes.put(sender, inbox);
+    public void provideInboxFor(Patch sender, BlockingQueue<Snapshot> queue) {
+        
+        this.outboxes.put(sender, queue);
     }
 
     private void takeSnapshot() {
@@ -133,7 +136,6 @@ public class Patch implements Runnable, Context {
             try {
                 Snapshot snap = inboxes.get(neighbor).take();
                 synchronizeSnapshot(snap);
-                // received.put(neighbor, snap);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -144,7 +146,6 @@ public class Patch implements Runnable, Context {
     private void synchronizeSnapshot(Snapshot snapshot) {
         for (var person : snapshot.people) {
             if (paddedRect.contains(person.getPosition())) {
-                // population.removeIf(p -> p.getId() == person.getId());
                 for (int i = 0; i < population.size(); i++) {
                     if (population.get(i).getId() == person.getId()) {
                         population.remove(i);
@@ -158,20 +159,6 @@ public class Patch implements Runnable, Context {
 
     private void synchronize() {
         population.removeIf(p -> !paddedRect.contains(p.getPosition()));
-        // for (var snapshot : neighborSnapshots.values()) {
-        //     for (var person : snapshot.people) {
-        //         if (paddedRect.contains(person.getPosition())) {
-        //             // population.removeIf(p -> p.getId() == person.getId());
-        //             for (int i = 0; i < population.size(); i++) {
-        //                 if (population.get(i).getId() == person.getId()) {
-        //                     population.remove(i);
-        //                     break;
-        //                 }
-        //             }
-        //             population.add(person.clone(this));
-        //         }
-        //     }
-        // }
     }
 
     @Override
