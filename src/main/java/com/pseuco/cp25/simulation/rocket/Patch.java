@@ -11,7 +11,6 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
-import com.pseuco.cp25.model.InfectionState;
 import com.pseuco.cp25.model.PersonInfo;
 import com.pseuco.cp25.model.Query;
 import com.pseuco.cp25.model.Rectangle;
@@ -29,10 +28,6 @@ public class Patch implements Runnable, Context {
 
         public Snapshot(List<Person> personList) {
             this.people = personList.stream().map(p -> p.clone(null)).toArray(Person[]::new);
-        }
-
-        public Snapshot clone() {
-            return new Snapshot(Arrays.asList(people));
         }
     }
 
@@ -65,11 +60,6 @@ public class Patch implements Runnable, Context {
 
     public void Setup(List<Person> population, List<Patch> neighbours) {
         this.population = population.stream().map(p -> p.clone(this)).collect(Collectors.toCollection(ArrayList::new));
-        // for (var p : population) {
-        //     if (p.getName().equals("Zombie4")) {
-        //         System.out.printf("Patch %d initialized with [%s] with rngstate=%s\n", patchId, p.getName(), p.getInfo().getSeed());
-        //     }
-        // }
 
         this.neighbours = neighbours;
         traceEntries = new ArrayList<>();
@@ -78,7 +68,7 @@ public class Patch implements Runnable, Context {
         for (Patch neighbor : neighbours) {
             BlockingQueue<Snapshot> inbox = new ArrayBlockingQueue<>(1);
             inboxes.put(neighbor, inbox);
-            neighbor.registerInboxFrom(this, inbox);  // Tell neighbor how to send to me
+            neighbor.registerInboxFrom(this, inbox);
         }
         this.localStatistics = new HashMap<>();
         for (String key : scenario.getQueries().keySet()) {
@@ -98,27 +88,28 @@ public class Patch implements Runnable, Context {
     }
 
     private void computeStatistics() {
+        var peopleInside = population.stream().filter(p -> realRect.contains(p.getPosition())).toList();
         for (Map.Entry<String, Query> entry : scenario.getQueries().entrySet()) {
             String key = entry.getKey();
             Query query = entry.getValue();
 
-            long susceptible = population.stream().filter(
-                    p -> p.isSusceptible() && realRect.contains(p.getPosition()) &&
+            long susceptible = peopleInside.stream().filter(
+                    p -> p.isSusceptible() &&
                         query.getArea().contains(p.getPosition())
             ).count();
 
-            long infected = population.stream().filter(
-                    p -> p.isInfected() && realRect.contains(p.getPosition()) &&
+            long infected = peopleInside.stream().filter(
+                    p -> p.isInfected() &&
                         query.getArea().contains(p.getPosition())
             ).count();
 
-            long infectious = population.stream().filter(
-                    p -> p.isInfectious() && realRect.contains(p.getPosition()) &&
+            long infectious = peopleInside.stream().filter(
+                    p -> p.isInfectious() &&
                         query.getArea().contains(p.getPosition())
             ).count();
 
-            long recovered = population.stream().filter(
-                    p -> p.isRecovered() && realRect.contains(p.getPosition()) &&
+            long recovered = peopleInside.stream().filter(
+                    p -> p.isRecovered() &&
                         query.getArea().contains(p.getPosition())
             ).count();
 
@@ -129,65 +120,58 @@ public class Patch implements Runnable, Context {
     private void sendToNeighbors() {
         for (Map.Entry<Patch, BlockingQueue<Snapshot>> entry : outboxes.entrySet()) {
             try {
-                entry.getValue().put(ownSnapshot); // blocks if queue is full
+                entry.getValue().put(ownSnapshot);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
         }
     }
 
-    private Map<Patch, Snapshot> waitForNeighborSnapshots() {
-        Map<Patch, Snapshot> received = new HashMap<>();
+    private void waitForNeighborSnapshots() {
+        // Map<Patch, Snapshot> received = new HashMap<>();
         for (Patch neighbor : neighbours) {
             try {
-                Snapshot snap = inboxes.get(neighbor).take(); // blocking wait
-                received.put(neighbor, snap);
+                Snapshot snap = inboxes.get(neighbor).take();
+                synchronizeSnapshot(snap);
+                // received.put(neighbor, snap);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
         }
-        return received;
+        // return received;
     }
 
-    private void synchronize(Map<Patch, Snapshot> neighborSnapshots) {
-        population.removeIf(p -> !paddedRect.contains(p.getPosition()));
-        for (var snapshot : neighborSnapshots.values()) {
-            for (var person : snapshot.people) {
-                if (paddedRect.contains(person.getPosition())) {
-                    boolean doSync = true;
-                    for (var ourPerson : population) {
-                        if (ourPerson.getId() == person.getId()) {
-                            // if (realRect.contains(ourPerson.getPosition())) {
-                            //     doSync = false;
-                            //     break;
-                            // }
-                            // if (!(ourPerson.getPosition().equals(person.getPosition()))) {
-                            //     System.out.printf("OFFSYNC! tick=%d id=%d\n", tick, ourPerson.getId());
-                            //     System.out.printf("Person A state: %s\n", ourPerson.getPosition());
-                            //     System.out.printf("Person B state: %s\n", person.getPosition());
-                            // }
-                        }
-                    }
-                    if (doSync) {
-                        // if (tick > 397 && tick < 401) {
-                        //     for (var p : population) {
-                        //         //&& p.getName().equals("Zombie4")
-                        //         if (p.getId() == person.getId() && !p.getPosition().equals(person.getPosition()) && p.getName().equals("Jannis")) {
-                        //             System.out.printf("Patch %d tick %d wants to replace %s with pos=%s with outside guy with pos=%s\n", patchId, tick, p.getName(), p.getPosition(), person.getPosition());
-                        //         }
-                        //     }
-                        // }
-                        population.removeIf(p -> p.getId() == person.getId());
-                        population.add(person.clone(this));
-                        // for (var p : population) {
-                        //     if (p.getId() == person.getId()) {
-                        //         System.out.printf("Patch %d tick %d wants to replace %s with pos=%s with outside guy with pos=%s [after]\n", patchId, tick, p.getName(), p.getPosition(), person.getPosition());
-                        //     }
-                        // }
+    private void synchronizeSnapshot(Snapshot snapshot) {
+        for (var person : snapshot.people) {
+            if (paddedRect.contains(person.getPosition())) {
+                // population.removeIf(p -> p.getId() == person.getId());
+                for (int i = 0; i < population.size(); i++) {
+                    if (population.get(i).getId() == person.getId()) {
+                        population.remove(i);
+                        break;
                     }
                 }
+                population.add(person.clone(this));
             }
         }
+    }
+
+    private void synchronize() {
+        population.removeIf(p -> !paddedRect.contains(p.getPosition()));
+        // for (var snapshot : neighborSnapshots.values()) {
+        //     for (var person : snapshot.people) {
+        //         if (paddedRect.contains(person.getPosition())) {
+        //             // population.removeIf(p -> p.getId() == person.getId());
+        //             for (int i = 0; i < population.size(); i++) {
+        //                 if (population.get(i).getId() == person.getId()) {
+        //                     population.remove(i);
+        //                     break;
+        //                 }
+        //             }
+        //             population.add(person.clone(this));
+        //         }
+        //     }
+        // }
     }
 
     @Override
@@ -215,29 +199,12 @@ public class Patch implements Runnable, Context {
         while (tick < scenario.getTicks()) {
             validator.onPatchTick(tick, patchId);
             
-            // if (tick > 397 && tick < 402) {
-            //     for (Person person : this.population) {
-            //         if (person.getName().equals("Jannis")) {
-            //             boolean isReal = realRect.contains(person.getPosition());
-            //             System.out.printf("BEFORE %s Patch %d tick %d, Jannis at pos=%s %s\n", isReal ? "REAL" : "OUTSIDE", patchId, tick, person.getPosition(), toHex(person.getInfo().getSeed()));
-            //         }
-            //     }
-            // }
             population.sort(Comparator.comparingInt(p -> nameToIndex.get(p.getName())));
             for (Person person : this.population) {
                 // if this were a patch, the `onPersonTick` method should be called here
                 validator.onPersonTick(tick, patchId, person.getId());
                 person.tick();
             }
-
-            // if (tick > 397 && tick < 402) {
-            //     for (Person person : this.population) {
-            //         if (person.getName().equals("Jannis")) {
-            //             boolean isReal = realRect.contains(person.getPosition());
-            //             System.out.printf("AFTER %s Patch %d tick %d, Jannis at pos=%s %s\n", isReal ? "REAL" : "OUTSIDE", patchId, tick, person.getPosition(), toHex(person.getInfo().getSeed()));
-            //         }
-            //     }
-            // }
 
             // bust the ghosts of all persons
             this.population.stream().forEach(Person::bustGhost);
@@ -267,8 +234,9 @@ public class Patch implements Runnable, Context {
                 // sync
                 takeSnapshot();
                 sendToNeighbors();
-                Map<Patch, Snapshot> neighborSnapshots = waitForNeighborSnapshots();
-                synchronize(neighborSnapshots);
+                waitForNeighborSnapshots();
+                // Map<Patch, Snapshot> neighborSnapshots = waitForNeighborSnapshots();
+                synchronize();
             }
 
             saveTraceEntry();
@@ -288,16 +256,16 @@ public class Patch implements Runnable, Context {
         computeStatistics();
     }
 
-    public static String toHex(byte[] bytes) {
-        char[] hexArray = "0123456789abcdef".toCharArray();
-        char[] hexChars = new char[bytes.length * 2];
+    // public static String toHex(byte[] bytes) {
+    //     char[] hexArray = "0123456789abcdef".toCharArray();
+    //     char[] hexChars = new char[bytes.length * 2];
 
-        for (int j = 0; j < bytes.length; j++) {
-            int v = bytes[j] & 0xFF; // Convert signed byte to unsigned int
-            hexChars[j * 2] = hexArray[v >>> 4];      // High nibble
-            hexChars[j * 2 + 1] = hexArray[v & 0x0F];  // Low nibble
-        }
+    //     for (int j = 0; j < bytes.length; j++) {
+    //         int v = bytes[j] & 0xFF; // Convert signed byte to unsigned int
+    //         hexChars[j * 2] = hexArray[v >>> 4];      // High nibble
+    //         hexChars[j * 2 + 1] = hexArray[v & 0x0F];  // Low nibble
+    //     }
 
-        return new String(hexChars);
-    }
+    //     return new String(hexChars);
+    // }
 }
