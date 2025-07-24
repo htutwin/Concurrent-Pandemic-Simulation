@@ -1,8 +1,31 @@
 package com.pseuco.cp25.simulation.rocket;
 
-import java.util.*;
-import java.util.concurrent.*;
-import com.pseuco.cp25.model.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
+
+import com.pseuco.cp25.model.InfectionState;
+import com.pseuco.cp25.model.Output;
+import com.pseuco.cp25.model.Parameters;
+import com.pseuco.cp25.model.Partition;
+import com.pseuco.cp25.model.PersonInfo;
+import com.pseuco.cp25.model.Query;
+import com.pseuco.cp25.model.Rectangle;
+import com.pseuco.cp25.model.Scenario;
+import com.pseuco.cp25.model.Statistics;
+import com.pseuco.cp25.model.TraceEntry;
+import com.pseuco.cp25.model.XY;
+
 import com.pseuco.cp25.simulation.common.Person;
 import com.pseuco.cp25.simulation.common.Simulation;
 import com.pseuco.cp25.simulation.rocket.Utils;
