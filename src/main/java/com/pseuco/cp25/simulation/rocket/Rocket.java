@@ -84,7 +84,7 @@ public class Rocket implements Simulation {
                     }
                 }
             }
-            patch.Setup(personList, patchNeighbours);
+            patch.setup(personList, patchNeighbours);
         }
     }
 
