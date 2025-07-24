@@ -26,106 +26,128 @@ import com.pseuco.cp25.model.Statistics;
 import com.pseuco.cp25.model.TraceEntry;
 import com.pseuco.cp25.model.XY;
 
+import com.pseuco.cp25.simulation.common.Context;
 import com.pseuco.cp25.simulation.common.Person;
 import com.pseuco.cp25.simulation.common.Simulation;
 import com.pseuco.cp25.simulation.rocket.Utils;
-import com.pseuco.cp25.validator.*;
+import com.pseuco.cp25.validator.InsufficientPaddingException;
+import com.pseuco.cp25.validator.Validator;
 
-
+/**
+ * Your implementation shall go into this class.
+ *
+ * <p>
+ * This class has to implement the <em>Simulation</em> interface.
+ * </p>
+ */
 public class Rocket implements Simulation {
     private final Scenario scenario;
     private final int k, padding;
     private final List<Patch> patches = new ArrayList<>();
-    private final Map<String,List<Statistics>> statistics = new HashMap<>();
+    private final Map<String, List<Statistics>> statistics = new HashMap<>();
 
-    public Rocket(Scenario scenario, int padding, Validator validator)
-            throws InsufficientPaddingException {
+    public Rocket(Scenario scenario, int padding, Validator validator) throws InsufficientPaddingException {
         this.scenario = scenario;
         this.padding  = padding;
-        this.k        = calculateMaxK(padding,
-                          scenario.getParameters().getInfectionRadius(),
-                          scenario.getParameters().getIncubationTime());
+        this.k = calculateMaxK( padding, scenario.getParameters().getInfectionRadius(), scenario.getParameters().getIncubationTime()
+        );
 
         for (String q : scenario.getQueries().keySet()) {
             statistics.put(q, new ArrayList<>());
         }
 
-        int pid = 0;
-        var iter = Utils.getPatches(scenario);
+        int patchId = 0;
+        var patchesIterator = Utils.getPatches(scenario);
         XY gridSize = scenario.getGridSize();
-        while (iter.hasNext()) {
-            Rectangle core = iter.next();
-            Rectangle pad  = Utils.getPaddedRectangle(core, padding, gridSize);
-            patches.add(new Patch(pid++, k, core, pad, scenario, validator));
+        while (patchesIterator.hasNext()) {
+            Rectangle realRect    = patchesIterator.next();
+            Rectangle paddedRect  = Utils.getPaddedRectangle(realRect, padding, gridSize);
+            patches.add(new Patch(patchId++, k, realRect, paddedRect, scenario, validator));
         }
 
-        List<Person> allPeople = new ArrayList<>();
+        List<Person> personList = new ArrayList<>();
         for (PersonInfo info : scenario.getPopulation()) {
-            allPeople.add(new Person(allPeople.size(), null, scenario.getParameters(), info));
+            personList.add(
+                new Person(personList.size(), null, scenario.getParameters(), info)
+            );
         }
 
-        for (Patch P : patches) {
-            List<Patch> inc = new ArrayList<>();
-            for (Patch Q : patches) if (Q != P) {
-                if (P.paddedRect.overlaps(Q.realRect)) {
-                    Rectangle shared = P.paddedRect.intersect(Q.realRect);
-                    if (com.pseuco.cp25.simulation.common.Utils.mayPropagateFrom(scenario, shared, P.realRect)) {
-                        inc.add(Q);
+        for (Patch patch : patches) {
+            List<Patch> patchNeighbours = new ArrayList<>();
+            for (Patch otherPatch : patches) {
+                if (otherPatch == patch) continue;
+                if (patch.paddedRect.overlaps(otherPatch.realRect)) {
+                    Rectangle shared = patch.paddedRect.intersect(otherPatch.realRect);
+                    if (com.pseuco.cp25.simulation.common.Utils
+                            .mayPropagateFrom(scenario, shared, patch.realRect)) {
+                        patchNeighbours.add(otherPatch);
                     }
                 }
             }
-            P.setup(allPeople, inc);
+            patch.setup(personList, patchNeighbours);
         }
     }
 
     @Override
     public void run() {
-        ExecutorService ex = Executors.newFixedThreadPool(patches.size());
+        ExecutorService executor = Executors.newFixedThreadPool(patches.size());
         try {
-            List<Future<?>> fut = new ArrayList<>();
-            for (Patch p : patches) fut.add(ex.submit(p));
-            for (Future<?> f : fut) f.get();
+            List<Future<?>> futures = new ArrayList<>();
+            for (Patch p : patches) {
+                futures.add(executor.submit(p));
+            }
+            for (Future<?> f : futures) {
+                f.get();
+            }
         } catch (Exception e) {
             throw new RuntimeException(e);
         } finally {
-            ex.shutdown();
+            executor.shutdown();
         }
     }
 
     @Override
     public Output getOutput() {
-        int T = scenario.getTicks() + 1;
-        List<TraceEntry> trace = new ArrayList<>();
-        Map<String,Integer> idx = new HashMap<>();
-        var ref = scenario.getPopulation();
-        for (int i = 0; i < ref.size(); i++) idx.put(ref.get(i).getName(), i);
+        int ticks = Math.min(scenario.getTicks() + 1, patches.get(0).traceEntries.size());
+        if (ticks < scenario.getTicks() + 1) {
+            System.out.printf("Patches have less traces than total ticks!!!\n");
+        }
 
-        for (int t = 0; t < T; t++) {
-            List<PersonInfo> merged = new ArrayList<>();
-            for (Patch p : patches) {
-                if (t < p.traceEntries.size()) {
-                    merged.addAll(p.traceEntries.get(t).getPopulation());
+        List<TraceEntry> trace = new ArrayList<>();
+        Map<String, Integer> nameToIndex = new HashMap<>();
+        var referenceList = scenario.getPopulation();
+        for (int i = 0; i < referenceList.size(); i++) {
+            nameToIndex.put(referenceList.get(i).getName(), i);
+        }
+
+        for (int t = 0; t < ticks; t++) {
+            List<PersonInfo> tracePersons = new ArrayList<>();
+            for (Patch patch : patches) {
+                if (t < patch.traceEntries.size()) {
+                    tracePersons.addAll(patch.traceEntries.get(t).getPopulation());
                 }
             }
-            merged.sort(Comparator.comparingInt(p -> idx.get(p.getName())));
-            trace.add(new TraceEntry(merged));
+            tracePersons.sort(
+                Comparator.comparingInt(p -> nameToIndex.get(p.getName()))
+            );
+            trace.add(new TraceEntry(tracePersons));
         }
 
         for (String key : statistics.keySet()) {
             List<Statistics> merged = new ArrayList<>();
-            for (int t = 0; t < T; t++) {
-                long s=0,i=0,x=0,r=0;
-                for (Patch p : patches) {
-                    var lst = p.localStatistics.get(key);
-                    if (t < lst.size()) {
-                        Statistics st = lst.get(t);
-                        s += st.getSusceptible();
-                        i += st.getInfected();
-                        x += st.getInfectious();
-                        r += st.getRecovered();
+            for (int t = 0; t < ticks; t++) {
+                long sus = 0, inf = 0, ifs = 0, recov = 0;
+                for (Patch patch : patches) {
+                    List<Statistics> localStats = patch.localStatistics.get(key);
+                    if (t < localStats.size()) {
+                        Statistics st = localStats.get(t);
+                        sus   += st.getSusceptible();
+                        inf   += st.getInfected();
+                        ifs   += st.getInfectious();
+                        recov += st.getRecovered();
                     }
                 }
-                merged.add(new Statistics(s,i,x,r));
+                merged.add(new Statistics(sus, inf, ifs, recov));
             }
             statistics.put(key, merged);
         }
@@ -137,8 +159,10 @@ public class Rocket implements Simulation {
             throws InsufficientPaddingException {
         for (int k = padding; k >= 1; k--) {
             int infSteps = ((k - 1) / incubation + 1);
-            int spread   = 2*k + infSteps*radius;
-            if (spread <= padding) return k;
+            int spread   = 2 * k + infSteps * radius;
+            if (spread <= padding) {
+                return k;
+            }
         }
         throw new InsufficientPaddingException(padding);
     }
