@@ -1,23 +1,12 @@
 package com.pseuco.cp25.simulation.rocket;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
-import com.pseuco.cp25.model.PersonInfo;
-import com.pseuco.cp25.model.Query;
-import com.pseuco.cp25.model.Rectangle;
-import com.pseuco.cp25.model.Scenario;
-import com.pseuco.cp25.model.Statistics;
-import com.pseuco.cp25.model.TraceEntry;
-import com.pseuco.cp25.model.XY;
+import com.pseuco.cp25.model.*;
 import com.pseuco.cp25.simulation.common.Context;
 import com.pseuco.cp25.simulation.common.Person;
 import com.pseuco.cp25.validator.Validator;
@@ -39,220 +28,158 @@ public class Patch implements Runnable, Context {
 
     private final Scenario scenario;
     private final Validator validator;
-    private ArrayList<Person> population; 
-    private List<Patch> neighbours;
-    private int tick;
-    private final Map<Patch, BlockingQueue<Snapshot>> inboxes = new ConcurrentHashMap<>();
-    private final Map<Patch, BlockingQueue<Snapshot>> outboxes = new ConcurrentHashMap<>();
-    private Snapshot ownSnapshot;
 
-    public List<TraceEntry> traceEntries;
-    public Map<String, List<Statistics>> localStatistics;
+    private List<Person> population;
+    private final List<Patch> incoming  = new ArrayList<>();
+    private final List<Patch> outgoing  = new ArrayList<>();
+
+    private final Map<Patch, BlockingQueue<Snapshot>> inboxes  = new ConcurrentHashMap<>();
+    private final Map<Patch, BlockingQueue<Snapshot>> outboxes = new ConcurrentHashMap<>();
+
+    private int tick = 0;
+
+    public final List<TraceEntry> traceEntries = new ArrayList<>();
+    public final Map<String, List<Statistics>> localStatistics = new HashMap<>();
 
     public Patch(int patchId, int k, Rectangle realRect, Rectangle paddedRect, Scenario scenario, Validator validator) {
         this.patchId = patchId;
         this.k = k;
         this.realRect = realRect;
         this.paddedRect = paddedRect;
-        this.scenario = scenario;
-        this.validator = validator;
+        this.scenario   = scenario;
+        this.validator  = validator;
+
+        for (String key : scenario.getQueries().keySet()) {
+            localStatistics.put(key, new ArrayList<>());
+        }
     }
 
-    public void Setup(List<Person> population, List<Patch> neighbours) {
-        this.population = population.stream().map(p -> p.clone(this)).collect(Collectors.toCollection(ArrayList::new));
 
-        this.neighbours = neighbours;
-        traceEntries = new ArrayList<>();
-        tick = 0;
+    public void setup(List<Person> allPeople, List<Patch> inNeighbors) {
+        // clone only those in padded region
+        this.population = allPeople.stream()
+            .filter(p -> paddedRect.contains(p.getPosition()))
+            .map(p -> p.clone(this))
+            .collect(Collectors.toList());
 
-        for (Patch neighbor : neighbours) {
-            inboxes.put(neighbor, new ArrayBlockingQueue<>(1));
+        // register incoming neighbors
+        this.incoming.addAll(inNeighbors);
+        for (Patch src : incoming) {
+            BlockingQueue<Snapshot> q = new ArrayBlockingQueue<>(1);
+            inboxes.put(src, q);
+            src.registerOutgoing(this, q);
         }
 
-        for (Patch neighbor : neighbours) {
-            neighbor.provideInboxFor(this, inboxes.get(neighbor));
-        }
-        this.localStatistics = new HashMap<>();
-        for (String key : scenario.getQueries().keySet()) {
-            this.localStatistics.put(key, new ArrayList<>());
-        }
-
-        // Create zero trace
+        // record tick 0
         saveTraceEntry();
     }
 
-    public void provideInboxFor(Patch sender, BlockingQueue<Snapshot> queue) {
-        
-        this.outboxes.put(sender, queue);
+    private void registerOutgoing(Patch receiver, BlockingQueue<Snapshot> queue) {
+        this.outgoing.add(receiver);
+        this.outboxes.put(receiver, queue);
     }
 
-    private void takeSnapshot() {
-        ownSnapshot = new Snapshot(population.stream().filter(p -> realRect.contains(p.getPosition())).toList());
-    }
+    private void syncPhase() {
+        Snapshot snap = new Snapshot(
+            population.stream()
+                      .filter(p -> realRect.contains(p.getPosition()))
+                      .collect(Collectors.toList())
+        );
 
-    private void computeStatistics() {
-        var peopleInside = population.stream().filter(p -> realRect.contains(p.getPosition())).toList();
-        for (Map.Entry<String, Query> entry : scenario.getQueries().entrySet()) {
-            String key = entry.getKey();
-            Query query = entry.getValue();
 
-            long susceptible = peopleInside.stream().filter(
-                    p -> p.isSusceptible() &&
-                        query.getArea().contains(p.getPosition())
-            ).count();
-
-            long infected = peopleInside.stream().filter(
-                    p -> p.isInfected() &&
-                        query.getArea().contains(p.getPosition())
-            ).count();
-
-            long infectious = peopleInside.stream().filter(
-                    p -> p.isInfectious() &&
-                        query.getArea().contains(p.getPosition())
-            ).count();
-
-            long recovered = peopleInside.stream().filter(
-                    p -> p.isRecovered() &&
-                        query.getArea().contains(p.getPosition())
-            ).count();
-
-            this.localStatistics.get(key).add(new Statistics(susceptible, infected, infectious, recovered));
-        }
-    }
-
-    private void sendToNeighbors() {
-        for (Map.Entry<Patch, BlockingQueue<Snapshot>> entry : outboxes.entrySet()) {
+        for (Patch nbr : outgoing) {
             try {
-                entry.getValue().put(ownSnapshot);
+                outboxes.get(nbr).put(snap);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                return;
             }
         }
-    }
 
-    private void waitForNeighborSnapshots() {
-        // Map<Patch, Snapshot> received = new HashMap<>();
-        for (Patch neighbor : neighbours) {
+        for (Patch nbr : incoming) {
             try {
-                Snapshot snap = inboxes.get(neighbor).take();
-                synchronizeSnapshot(snap);
+                Snapshot in = inboxes.get(nbr).take();
+                applySnapshot(in);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                return;
             }
         }
-        // return received;
-    }
 
-    private void synchronizeSnapshot(Snapshot snapshot) {
-        for (var person : snapshot.people) {
-            if (paddedRect.contains(person.getPosition())) {
-                for (int i = 0; i < population.size(); i++) {
-                    if (population.get(i).getId() == person.getId()) {
-                        population.remove(i);
-                        break;
-                    }
-                }
-                population.add(person.clone(this));
-            }
-        }
-    }
-
-    private void synchronize() {
         population.removeIf(p -> !paddedRect.contains(p.getPosition()));
     }
 
-    @Override
-    public Rectangle getGrid() {
-        return scenario.getGrid();
+    private void applySnapshot(Snapshot snap) {
+        for (Person p : snap.people) {
+            if (paddedRect.contains(p.getPosition())) {
+                population.removeIf(x -> x.getId() == p.getId());
+                population.add(p.clone(this));
+            }
+        }
     }
 
-    @Override
-    public List<Rectangle> getObstacles() {
-        return scenario.getObstacles();
-    }
-
-    @Override
-    public List<Person> getPopulation() {
-        return population;
-    }
+    @Override public Rectangle getGrid()            { return scenario.getGrid(); }
+    @Override public List<Rectangle> getObstacles() { return scenario.getObstacles(); }
+    @Override public List<Person> getPopulation()    { return population; }
 
     @Override
     public void run() {
-        Map<String, Integer> nameToIndex = new HashMap<>();
-        var referenceList = scenario.getPopulation();
-        for (int j = 0; j < referenceList.size(); j++) {
-            nameToIndex.put(referenceList.get(j).getName(), j);
+        Map<String,Integer> nameToIdx = new HashMap<>();
+        var refList = scenario.getPopulation();
+        for (int i = 0; i < refList.size(); i++) {
+            nameToIdx.put(refList.get(i).getName(), i);
         }
+
         while (tick < scenario.getTicks()) {
             validator.onPatchTick(tick, patchId);
-            
-            population.sort(Comparator.comparingInt(p -> nameToIndex.get(p.getName())));
-            for (Person person : this.population) {
-                // if this were a patch, the `onPersonTick` method should be called here
-                validator.onPersonTick(tick, patchId, person.getId());
-                person.tick();
+
+            population.sort(Comparator.comparingInt(p -> nameToIdx.get(p.getName())));
+            for (Person p : population) {
+                validator.onPersonTick(tick, patchId, p.getId());
+                p.tick();
             }
+            population.forEach(Person::bustGhost);
 
-            // bust the ghosts of all persons
-            this.population.stream().forEach(Person::bustGhost);
-
-            // now compute how the infection spreads between the population
-            for (int i = 0; i < this.population.size(); i++) {
-                for (int j = i + 1; j < this.population.size(); j++) {
-                    final Person iPerson = this.population.get(i);
-                    final Person jPerson = this.population.get(j);
-                    final XY iPosition = iPerson.getPosition();
-                    final XY jPosition = jPerson.getPosition();
-                    final int deltaX = Math.abs(iPosition.getX() - jPosition.getX());
-                    final int deltaY = Math.abs(iPosition.getY() - jPosition.getY());
-                    final int distance = deltaX + deltaY;
-                    if (distance <= this.scenario.getParameters().getInfectionRadius()) {
-                        if (iPerson.isInfectious() && iPerson.isCoughing() && jPerson.isBreathing()) {
-                            jPerson.infect();
-                        }
-                        if (jPerson.isInfectious() && jPerson.isCoughing() && iPerson.isBreathing()) {
-                            iPerson.infect();
-                        }
+            for (int i = 0; i < population.size(); i++) {
+                for (int j = i+1; j < population.size(); j++) {
+                    Person a = population.get(i), b = population.get(j);
+                    int dx = Math.abs(a.getPosition().getX() - b.getPosition().getX());
+                    int dy = Math.abs(a.getPosition().getY() - b.getPosition().getY());
+                    if (dx+dy <= scenario.getParameters().getInfectionRadius()) {
+                        if (a.isInfectious() && a.isCoughing() && b.isBreathing()) b.infect();
+                        if (b.isInfectious() && b.isCoughing() && a.isBreathing()) a.infect();
                     }
                 }
             }
-            
-            if ((tick + 1) % k == 0) {
-                // sync
-                takeSnapshot();
-                sendToNeighbors();
-                waitForNeighborSnapshots();
-                // Map<Patch, Snapshot> neighborSnapshots = waitForNeighborSnapshots();
-                synchronize();
-            }
+
+            if ((tick+1) % k == 0) syncPhase();
 
             saveTraceEntry();
-            
             tick++;
         }
     }
 
     private void saveTraceEntry() {
-        // Get info of people inside our actual region
         if (scenario.getTrace()) {
             List<PersonInfo> infos = population.stream()
-                            .filter(p -> realRect.contains(p.getPosition()))
-                            .map(Person::getInfo).toList();
+                .filter(p -> realRect.contains(p.getPosition()))
+                .map(Person::getInfo)
+                .collect(Collectors.toList());
             traceEntries.add(new TraceEntry(infos));
         }
-        computeStatistics();
+
+        var inside = population.stream()
+            .filter(p -> realRect.contains(p.getPosition()))
+            .toList();
+
+        for (var e : scenario.getQueries().entrySet()) {
+            String key = e.getKey();
+            Rectangle area = e.getValue().getArea();
+            long s = inside.stream().filter(p -> p.isSusceptible() && area.contains(p.getPosition())).count();
+            long i = inside.stream().filter(p -> p.isInfected()    && area.contains(p.getPosition())).count();
+            long x = inside.stream().filter(p -> p.isInfectious()  && area.contains(p.getPosition())).count();
+            long r = inside.stream().filter(p -> p.isRecovered()   && area.contains(p.getPosition())).count();
+            localStatistics.get(key).add(new Statistics(s,i,x,r));
+        }
     }
-
-    // public static String toHex(byte[] bytes) {
-    //     char[] hexArray = "0123456789abcdef".toCharArray();
-    //     char[] hexChars = new char[bytes.length * 2];
-
-    //     for (int j = 0; j < bytes.length; j++) {
-    //         int v = bytes[j] & 0xFF; // Convert signed byte to unsigned int
-    //         hexChars[j * 2] = hexArray[v >>> 4];      // High nibble
-    //         hexChars[j * 2 + 1] = hexArray[v & 0x0F];  // Low nibble
-    //     }
-
-    //     return new String(hexChars);
-    // }
 }
