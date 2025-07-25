@@ -81,18 +81,20 @@ public class Patch implements Runnable, Context {
     }
 
     private void syncPhase() {
-        Snapshot snap = new Snapshot(
-            population.stream()
-                      .filter(p -> realRect.contains(p.getPosition()))
-                      .collect(Collectors.toList())
-        );
+        population.removeIf(p -> !paddedRect.contains(p.getPosition()));
 
         CountDownLatch outgoingLatch = new CountDownLatch(outgoing.size());
 
-        for (var out : outgoing.values()) {
+        for (var out : outgoing.entrySet()) {
             try {
+                var outgoingOverlapOurs = out.getKey().paddedRect.intersect(realRect);
+                Snapshot snap = new Snapshot(
+                    population.stream()
+                            .filter(p -> outgoingOverlapOurs.contains(p.getPosition()))
+                            .collect(Collectors.toList())
+                );
                 CountdownSnapshot countdownSnap = new CountdownSnapshot(snap, outgoingLatch);
-                out.put(countdownSnap);
+                out.getValue().put(countdownSnap);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
@@ -110,8 +112,6 @@ public class Patch implements Runnable, Context {
             }
         }
 
-        population.removeIf(p -> !paddedRect.contains(p.getPosition()));
-
         // now we wait until everyone has actually received data
         try {
             outgoingLatch.await();
@@ -123,10 +123,10 @@ public class Patch implements Runnable, Context {
 
     private void applySnapshot(Snapshot snap) {
         for (Person p : snap.people) {
-            if (paddedRect.contains(p.getPosition())) {
-                population.removeIf(x -> x.getId() == p.getId());
-                population.add(p.clone(this));
-            }
+            // if (paddedRect.contains(p.getPosition())) {
+            population.removeIf(x -> x.getId() == p.getId());
+            population.add(p.clone(this));
+            // }
         }
     }
 
