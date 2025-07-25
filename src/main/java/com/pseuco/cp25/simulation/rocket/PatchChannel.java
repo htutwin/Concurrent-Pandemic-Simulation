@@ -3,15 +3,18 @@ package com.pseuco.cp25.simulation.rocket;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.pseuco.cp25.model.Rectangle;
 import com.pseuco.cp25.simulation.common.Person;
 
 public class PatchChannel {
     private List<Person> people = new ArrayList<>();
     private final Patch toPatch;
+    private final Rectangle rect;
     private boolean hasData = false;
 
-    public PatchChannel(Patch toPatch) {
+    public PatchChannel(Patch toPatch, Rectangle rect) {
         this.toPatch = toPatch;
+        this.rect = rect;
     }    
     
     public synchronized void put(List<Person> people) throws InterruptedException {
@@ -38,5 +41,9 @@ public class PatchChannel {
 
     public Patch getPatch() {
         return toPatch;
+    }
+
+    public Rectangle getRect() {
+        return rect;
     }
 }

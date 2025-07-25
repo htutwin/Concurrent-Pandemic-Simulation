@@ -79,10 +79,10 @@ public class Rocket implements Simulation {
             List<Patch> patchNeighbours = new ArrayList<>();
             for (Patch otherPatch : patches) {
                 if (otherPatch == patch) continue;
-                if (patch.paddedRect.overlaps(otherPatch.realRect)) {
-                    Rectangle shared = patch.paddedRect.intersect(otherPatch.realRect);
+                if (patch.getPaddedRect().overlaps(otherPatch.getRealRect())) {
+                    Rectangle shared = patch.getPaddedRect().intersect(otherPatch.getRealRect());
                     if (com.pseuco.cp25.simulation.common.Utils
-                            .mayPropagateFrom(scenario, shared, patch.realRect)) {
+                            .mayPropagateFrom(scenario, shared, patch.getRealRect())) {
                         patchNeighbours.add(otherPatch);
                     }
                 }
@@ -111,11 +111,6 @@ public class Rocket implements Simulation {
 
     @Override
     public Output getOutput() {
-        // int ticks = Math.min(scenario.getTicks() + 1, patches.get(0).traceEntries.size());
-        // if (ticks < scenario.getTicks() + 1) {
-        //     System.out.printf("Patches have less traces than total ticks!!!\n");
-        // }
-
         List<TraceEntry> trace = new ArrayList<>();
         Map<String, Integer> nameToIndex = new HashMap<>();
         var referenceList = scenario.getPopulation();
@@ -132,19 +127,6 @@ public class Rocket implements Simulation {
                 tracePersons.sort(
                     Comparator.comparingInt(p -> nameToIndex.get(p.getName()))
                 );
-                Set<String> seenNames = new HashSet<>();
-                boolean hasDuplicates = false;
-
-                for (PersonInfo person : tracePersons) {
-                    if (!seenNames.add(person.getName())) {
-                        hasDuplicates = true;
-                        break;
-                    }
-                }
-
-                if (tracePersons.size() != scenario.getPopulation().size() || hasDuplicates) {
-                    throw new RuntimeException("Duplicates or size mismatch!");
-                }
 
                 trace.add(new TraceEntry(tracePersons));
             }

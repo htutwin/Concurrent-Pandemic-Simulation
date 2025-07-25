@@ -1,10 +1,6 @@
 package com.pseuco.cp25.simulation.rocket;
 
 import java.util.*;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CountDownLatch;
 import java.util.stream.Collectors;
 
 import com.pseuco.cp25.model.*;
@@ -13,28 +9,10 @@ import com.pseuco.cp25.simulation.common.Person;
 import com.pseuco.cp25.validator.Validator;
 
 public class Patch implements Runnable, Context {
-    public final class Snapshot {
-        public final Person[] people;
-
-        public Snapshot(List<Person> personList) {
-            this.people = personList.stream().map(p -> p.clone(null)).toArray(Person[]::new);
-        }
-    }
-
-    // attach countdown latch to snapshot
-    public final class CountdownSnapshot {
-        public final Snapshot snapshot;
-        public final CountDownLatch ackLatch;
-
-        public CountdownSnapshot(Snapshot snapshot, CountDownLatch ackLatch) {
-            this.snapshot = snapshot;
-            this.ackLatch = ackLatch;
-        }
-    }
     public final int patchId;
 
-    public final Rectangle realRect;
-    public final Rectangle paddedRect;
+    private final Rectangle realRect;
+    private final Rectangle paddedRect;
     private final int k;
 
     private final Scenario scenario;
@@ -71,7 +49,8 @@ public class Patch implements Runnable, Context {
             .collect(Collectors.toList());
 
         for (Patch toNeighbour : neighbours) {
-            var outgoingChannel = new PatchChannel(toNeighbour);
+            var neighbourOverlap = toNeighbour.getPaddedRect().intersect(realRect);
+            var outgoingChannel = new PatchChannel(toNeighbour, neighbourOverlap);
             outgoingChannels.add(outgoingChannel);
             toNeighbour.incomingChannels.add(outgoingChannel);
         }
@@ -85,11 +64,14 @@ public class Patch implements Runnable, Context {
 
         for (var outChannel : outgoingChannels) {
             var toPatch = outChannel.getPatch();
-            var overlap = toPatch.paddedRect.intersect(realRect);
-            var patchData = population.stream()
-                .filter(p -> overlap.contains(p.getPosition()))
-                .map(p -> p.clone(toPatch))
-                .collect(Collectors.toList());
+            var patchRect = outChannel.getRect();
+            var patchData = new ArrayList<Person>();
+            
+            for (var p : population) {
+                if (patchRect.contains(p.getPosition())) {
+                    patchData.add(p.clone(toPatch));
+                }
+            }
             outChannel.put(patchData);
         }
 
@@ -114,6 +96,14 @@ public class Patch implements Runnable, Context {
         return population;
     }
 
+    public Rectangle getRealRect() {
+        return realRect;
+    }
+
+    public Rectangle getPaddedRect() {
+        return paddedRect;
+    }
+
     @Override
     public void run() {
         Map<String,Integer> nameToIdx = new HashMap<>();
@@ -123,7 +113,7 @@ public class Patch implements Runnable, Context {
         }
 
         while (tick < scenario.getTicks()) {
-            if (tick !=0 && tick % k == 0) {
+            if (tick != 0 && tick % k == 0) {
                 try {
                     syncPhase();
                 } catch (InterruptedException e) {
@@ -131,17 +121,13 @@ public class Patch implements Runnable, Context {
                 }
             }
 
-            // System.out.printf("Patch %d simulating tick %d.\n", patchId, tick);
             validator.onPatchTick(tick, patchId);
-
             population.sort(Comparator.comparingInt(p -> nameToIdx.get(p.getName())));
             for (Person p : population) {
                 validator.onPersonTick(tick, patchId, p.getId());
                 p.tick();
             }
             population.forEach(Person::bustGhost);
-            // population.removeIf(p -> !paddedRect.contains(p.getPosition()));
-
             for (int i = 0; i < population.size(); i++) {
                 for (int j = i+1; j < population.size(); j++) {
                     Person a = population.get(i), b = population.get(j);
@@ -160,23 +146,22 @@ public class Patch implements Runnable, Context {
 
     private void saveTraceEntry() {
         if (scenario.getTrace()) {
-            List<PersonInfo> infos = population.stream()
-                .filter(p -> realRect.contains(p.getPosition()))
-                .map(Person::getInfo)
-                .collect(Collectors.toList());
+            List<PersonInfo> infos = new ArrayList<>(population.size() / 2);
+            for (var p : population) {
+                if (realRect.contains(p.getPosition())) {
+                    infos.add(p.getInfo());
+                }
+            }
             traceEntries.add(new TraceEntry(infos));
         }
-
-        var inside = population.stream()
-            .filter(p -> realRect.contains(p.getPosition()))
-            .toList();
         
-        // for (var p : inside) {
-        //     if (p.getName().equals("Minion #0001")) {
-        //         System.out.printf("Minion1 is in patch %d at tick %d\n", patchId, tick);
-        //     }
-        // }
-
+        List<Person> inside = new ArrayList<>(population.size() / 2);
+        for (var p : population) {
+            if (realRect.contains(p.getPosition())) {
+                inside.add(p);
+            }
+        }
+        
         for (var e : scenario.getQueries().entrySet()) {
             String key = e.getKey();
             Rectangle area = e.getValue().getArea();
