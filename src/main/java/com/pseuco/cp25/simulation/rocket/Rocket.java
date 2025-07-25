@@ -108,10 +108,10 @@ public class Rocket implements Simulation {
 
     @Override
     public Output getOutput() {
-        int ticks = Math.min(scenario.getTicks() + 1, patches.get(0).traceEntries.size());
-        if (ticks < scenario.getTicks() + 1) {
-            System.out.printf("Patches have less traces than total ticks!!!\n");
-        }
+        // int ticks = Math.min(scenario.getTicks() + 1, patches.get(0).traceEntries.size());
+        // if (ticks < scenario.getTicks() + 1) {
+        //     System.out.printf("Patches have less traces than total ticks!!!\n");
+        // }
 
         List<TraceEntry> trace = new ArrayList<>();
         Map<String, Integer> nameToIndex = new HashMap<>();
@@ -119,23 +119,25 @@ public class Rocket implements Simulation {
         for (int i = 0; i < referenceList.size(); i++) {
             nameToIndex.put(referenceList.get(i).getName(), i);
         }
-
-        for (int t = 0; t < ticks; t++) {
-            List<PersonInfo> tracePersons = new ArrayList<>();
-            for (Patch patch : patches) {
-                if (t < patch.traceEntries.size()) {
+        
+        if (scenario.getTrace()) {
+            for (int t = 0; t < scenario.getTicks() + 1; t++) {
+                List<PersonInfo> tracePersons = new ArrayList<>();
+                for (Patch patch : patches) {
+                    // if (t < patch.traceEntries.size()) {
                     tracePersons.addAll(patch.traceEntries.get(t).getPopulation());
+                    // }
                 }
+                tracePersons.sort(
+                    Comparator.comparingInt(p -> nameToIndex.get(p.getName()))
+                );
+                trace.add(new TraceEntry(tracePersons));
             }
-            tracePersons.sort(
-                Comparator.comparingInt(p -> nameToIndex.get(p.getName()))
-            );
-            trace.add(new TraceEntry(tracePersons));
         }
 
         for (String key : statistics.keySet()) {
             List<Statistics> merged = new ArrayList<>();
-            for (int t = 0; t < ticks; t++) {
+            for (int t = 0; t < scenario.getTicks() + 1; t++) {
                 long sus = 0, inf = 0, ifs = 0, recov = 0;
                 for (Patch patch : patches) {
                     List<Statistics> localStats = patch.localStatistics.get(key);

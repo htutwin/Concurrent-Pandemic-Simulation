@@ -101,7 +101,6 @@ public class Patch implements Runnable, Context {
         
         for (var in : incoming.values()) {
             try {
-
                 CountdownSnapshot inSnap = in.take();
                 applySnapshot(inSnap.snapshot);
                 inSnap.ackLatch.countDown();
