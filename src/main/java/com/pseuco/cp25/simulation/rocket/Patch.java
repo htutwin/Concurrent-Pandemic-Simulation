@@ -30,11 +30,9 @@ public class Patch implements Runnable, Context {
     private final Validator validator;
 
     private List<Person> population;
-    private final List<Patch> incoming  = new ArrayList<>();
-    private final List<Patch> outgoing  = new ArrayList<>();
 
-    private final Map<Patch, BlockingQueue<Snapshot>> inboxes  = new ConcurrentHashMap<>();
-    private final Map<Patch, BlockingQueue<Snapshot>> outboxes = new ConcurrentHashMap<>();
+    public final Map<Patch, BlockingQueue<Snapshot>> incoming  = new ConcurrentHashMap<>();
+    public final Map<Patch, BlockingQueue<Snapshot>> outgoing  = new ConcurrentHashMap<>();
 
     private int tick = 0;
 
@@ -56,27 +54,19 @@ public class Patch implements Runnable, Context {
 
 
     public void setup(List<Person> allPeople, List<Patch> inNeighbors) {
-        // clone only those in padded region
         this.population = allPeople.stream()
             .filter(p -> paddedRect.contains(p.getPosition()))
             .map(p -> p.clone(this))
             .collect(Collectors.toList());
 
-        // register incoming neighbors
-        this.incoming.addAll(inNeighbors);
-        for (Patch src : incoming) {
+        for (Patch src : inNeighbors) {
             BlockingQueue<Snapshot> q = new ArrayBlockingQueue<>(1);
-            inboxes.put(src, q);
-            src.registerOutgoing(this, q);
+            incoming.put(src, q); // so we create one queue for each incoming neighbour (e.g. we care about them)
+            src.outgoing.put(this, q); // so we give them the same reference so they can put data in
         }
 
         // record tick 0
         saveTraceEntry();
-    }
-
-    private void registerOutgoing(Patch receiver, BlockingQueue<Snapshot> queue) {
-        this.outgoing.add(receiver);
-        this.outboxes.put(receiver, queue);
     }
 
     private void syncPhase() {
@@ -87,26 +77,24 @@ public class Patch implements Runnable, Context {
         );
 
 
-        for (Patch nbr : outgoing) {
+        for (var out : outgoing.values()) {
             try {
-                outboxes.get(nbr).put(snap);
+                out.put(snap);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
             }
         }
-
-        for (Patch nbr : incoming) {
+        
+        for (var in : incoming.values()) {
             try {
-                Snapshot in = inboxes.get(nbr).take();
-                applySnapshot(in);
+                Snapshot inSnap = in.take();
+                applySnapshot(inSnap);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
             }
         }
-
-        population.removeIf(p -> !paddedRect.contains(p.getPosition()));
     }
 
     private void applySnapshot(Snapshot snap) {
@@ -150,6 +138,7 @@ public class Patch implements Runnable, Context {
                 p.tick();
             }
             population.forEach(Person::bustGhost);
+            population.removeIf(p -> !paddedRect.contains(p.getPosition()));
 
             for (int i = 0; i < population.size(); i++) {
                 for (int j = i+1; j < population.size(); j++) {
