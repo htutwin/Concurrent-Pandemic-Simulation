@@ -4,6 +4,7 @@ import java.util.*;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.stream.Collectors;
 
 import com.pseuco.cp25.model.*;
@@ -20,6 +21,16 @@ public class Patch implements Runnable, Context {
         }
     }
 
+    // attach countdown latch to snapshot
+    public final class CountdownSnapshot {
+        public final Snapshot snapshot;
+        public final CountDownLatch ackLatch;
+
+        public CountdownSnapshot(Snapshot snapshot, CountDownLatch ackLatch) {
+            this.snapshot = snapshot;
+            this.ackLatch = ackLatch;
+        }
+    }
     public final int patchId;
 
     public final Rectangle realRect;
@@ -31,8 +42,8 @@ public class Patch implements Runnable, Context {
 
     private List<Person> population;
 
-    public final Map<Patch, BlockingQueue<Snapshot>> incoming  = new ConcurrentHashMap<>();
-    public final Map<Patch, BlockingQueue<Snapshot>> outgoing  = new ConcurrentHashMap<>();
+    public final Map<Patch, BlockingQueue<CountdownSnapshot>> incoming  = new ConcurrentHashMap<>();
+    public final Map<Patch, BlockingQueue<CountdownSnapshot>> outgoing  = new ConcurrentHashMap<>();
 
     private int tick = 0;
 
@@ -60,7 +71,7 @@ public class Patch implements Runnable, Context {
             .collect(Collectors.toList());
 
         for (Patch src : inNeighbors) {
-            BlockingQueue<Snapshot> q = new ArrayBlockingQueue<>(1);
+            BlockingQueue<CountdownSnapshot> q = new ArrayBlockingQueue<>(1);
             incoming.put(src, q); // so we create one queue for each incoming neighbour (e.g. we care about them)
             src.outgoing.put(this, q); // so we give them the same reference so they can put data in
         }
@@ -76,10 +87,12 @@ public class Patch implements Runnable, Context {
                       .collect(Collectors.toList())
         );
 
+        CountDownLatch outgoingLatch = new CountDownLatch(outgoing.size());
 
         for (var out : outgoing.values()) {
             try {
-                out.put(snap);
+                CountdownSnapshot countdownSnap = new CountdownSnapshot(snap, outgoingLatch);
+                out.put(countdownSnap);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
@@ -88,12 +101,22 @@ public class Patch implements Runnable, Context {
         
         for (var in : incoming.values()) {
             try {
-                Snapshot inSnap = in.take();
-                applySnapshot(inSnap);
+
+                CountdownSnapshot inSnap = in.take();
+                applySnapshot(inSnap.snapshot);
+                inSnap.ackLatch.countDown();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
             }
+        }
+
+        // now we wait until everyone has actually received data
+        try {
+            outgoingLatch.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
         }
     }
 
