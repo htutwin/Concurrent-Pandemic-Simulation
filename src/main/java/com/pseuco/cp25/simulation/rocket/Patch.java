@@ -55,8 +55,8 @@ public class Patch implements Runnable, Context {
         this.k = k;
         this.realRect = realRect;
         this.paddedRect = paddedRect;
-        this.scenario   = scenario;
-        this.validator  = validator;
+        this.scenario = scenario;
+        this.validator = validator;
 
         for (String key : scenario.getQueries().keySet()) {
             localStatistics.put(key, new ArrayList<>());
@@ -181,9 +181,9 @@ public class Patch implements Runnable, Context {
             String key = e.getKey();
             Rectangle area = e.getValue().getArea();
             long s = inside.stream().filter(p -> p.isSusceptible() && area.contains(p.getPosition())).count();
-            long i = inside.stream().filter(p -> p.isInfected()    && area.contains(p.getPosition())).count();
-            long x = inside.stream().filter(p -> p.isInfectious()  && area.contains(p.getPosition())).count();
-            long r = inside.stream().filter(p -> p.isRecovered()   && area.contains(p.getPosition())).count();
+            long i = inside.stream().filter(p -> p.isInfected() && area.contains(p.getPosition())).count();
+            long x = inside.stream().filter(p -> p.isInfectious() && area.contains(p.getPosition())).count();
+            long r = inside.stream().filter(p -> p.isRecovered() && area.contains(p.getPosition())).count();
             localStatistics.get(key).add(new Statistics(s,i,x,r));
         }
     }

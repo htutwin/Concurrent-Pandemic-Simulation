@@ -51,7 +51,7 @@ public class Rocket implements Simulation {
 
     public Rocket(Scenario scenario, int padding, Validator validator) throws InsufficientPaddingException {
         this.scenario = scenario;
-        this.padding  = padding;
+        this.padding = padding;
         this.k = calculateMaxK( padding, scenario.getParameters().getInfectionRadius(), scenario.getParameters().getIncubationTime()
         );
 
@@ -63,8 +63,8 @@ public class Rocket implements Simulation {
         var patchesIterator = Utils.getPatches(scenario);
         XY gridSize = scenario.getGridSize();
         while (patchesIterator.hasNext()) {
-            Rectangle realRect    = patchesIterator.next();
-            Rectangle paddedRect  = Utils.getPaddedRectangle(realRect, padding, gridSize);
+            Rectangle realRect = patchesIterator.next();
+            Rectangle paddedRect = Utils.getPaddedRectangle(realRect, padding, gridSize);
             patches.add(new Patch(patchId++, k, realRect, paddedRect, scenario, validator));
         }
 
@@ -158,9 +158,9 @@ public class Rocket implements Simulation {
                     List<Statistics> localStats = patch.localStatistics.get(key);
                     if (t < localStats.size()) {
                         Statistics st = localStats.get(t);
-                        sus   += st.getSusceptible();
-                        inf   += st.getInfected();
-                        ifs   += st.getInfectious();
+                        sus += st.getSusceptible();
+                        inf += st.getInfected();
+                        ifs += st.getInfectious();
                         recov += st.getRecovered();
                     }
                 }
@@ -176,7 +176,7 @@ public class Rocket implements Simulation {
             throws InsufficientPaddingException {
         for (int k = padding; k >= 1; k--) {
             int infSteps = ((k - 1) / incubation + 1);
-            int spread   = 2 * k + infSteps * radius;
+            int spread = 2 * k + infSteps * radius;
             if (spread <= padding) {
                 return k;
             }
