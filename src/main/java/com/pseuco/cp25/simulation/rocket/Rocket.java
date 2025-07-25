@@ -1,10 +1,13 @@
 package com.pseuco.cp25.simulation.rocket;
 
+import java.io.EOFException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -124,13 +127,25 @@ public class Rocket implements Simulation {
             for (int t = 0; t < scenario.getTicks() + 1; t++) {
                 List<PersonInfo> tracePersons = new ArrayList<>();
                 for (Patch patch : patches) {
-                    // if (t < patch.traceEntries.size()) {
                     tracePersons.addAll(patch.traceEntries.get(t).getPopulation());
-                    // }
                 }
                 tracePersons.sort(
                     Comparator.comparingInt(p -> nameToIndex.get(p.getName()))
                 );
+                Set<String> seenNames = new HashSet<>();
+                boolean hasDuplicates = false;
+
+                for (PersonInfo person : tracePersons) {
+                    if (!seenNames.add(person.getName())) {
+                        hasDuplicates = true;
+                        break;
+                    }
+                }
+
+                if (tracePersons.size() != scenario.getPopulation().size() || hasDuplicates) {
+                    throw new RuntimeException("Duplicates or size mismatch!");
+                }
+
                 trace.add(new TraceEntry(tracePersons));
             }
         }

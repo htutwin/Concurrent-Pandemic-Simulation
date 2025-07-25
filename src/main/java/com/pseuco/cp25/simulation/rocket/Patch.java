@@ -110,6 +110,8 @@ public class Patch implements Runnable, Context {
             }
         }
 
+        population.removeIf(p -> !paddedRect.contains(p.getPosition()));
+
         // now we wait until everyone has actually received data
         try {
             outgoingLatch.await();
@@ -152,6 +154,7 @@ public class Patch implements Runnable, Context {
         }
 
         while (tick < scenario.getTicks()) {
+            // System.out.printf("Patch %d simulating tick %d.\n", patchId, tick);
             validator.onPatchTick(tick, patchId);
 
             population.sort(Comparator.comparingInt(p -> nameToIdx.get(p.getName())));
@@ -160,7 +163,7 @@ public class Patch implements Runnable, Context {
                 p.tick();
             }
             population.forEach(Person::bustGhost);
-            population.removeIf(p -> !paddedRect.contains(p.getPosition()));
+            // population.removeIf(p -> !paddedRect.contains(p.getPosition()));
 
             for (int i = 0; i < population.size(); i++) {
                 for (int j = i+1; j < population.size(); j++) {
@@ -193,6 +196,12 @@ public class Patch implements Runnable, Context {
         var inside = population.stream()
             .filter(p -> realRect.contains(p.getPosition()))
             .toList();
+        
+        // for (var p : inside) {
+        //     if (p.getName().equals("Minion #0001")) {
+        //         System.out.printf("Minion1 is in patch %d at tick %d\n", patchId, tick);
+        //     }
+        // }
 
         for (var e : scenario.getQueries().entrySet()) {
             String key = e.getKey();
