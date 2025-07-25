@@ -42,8 +42,8 @@ public class Patch implements Runnable, Context {
 
     private List<Person> population;
 
-    public final Map<Patch, BlockingQueue<CountdownSnapshot>> incoming  = new ConcurrentHashMap<>();
-    public final Map<Patch, BlockingQueue<CountdownSnapshot>> outgoing  = new ConcurrentHashMap<>();
+    public final List<PatchChannel> outgoingChannels = new ArrayList<>();
+    public final List<PatchChannel> incomingChannels = new ArrayList<>();
 
     private int tick = 0;
 
@@ -64,69 +64,38 @@ public class Patch implements Runnable, Context {
     }
 
 
-    public void setup(List<Person> allPeople, List<Patch> inNeighbors) {
+    public void setup(List<Person> allPeople, List<Patch> neighbours) {
         this.population = allPeople.stream()
             .filter(p -> paddedRect.contains(p.getPosition()))
             .map(p -> p.clone(this))
             .collect(Collectors.toList());
 
-        for (Patch src : inNeighbors) {
-            BlockingQueue<CountdownSnapshot> q = new ArrayBlockingQueue<>(1);
-            incoming.put(src, q); // so we create one queue for each incoming neighbour (e.g. we care about them)
-            src.outgoing.put(this, q); // so we give them the same reference so they can put data in
+        for (Patch toNeighbour : neighbours) {
+            var outgoingChannel = new PatchChannel(toNeighbour);
+            outgoingChannels.add(outgoingChannel);
+            toNeighbour.incomingChannels.add(outgoingChannel);
         }
 
         // record tick 0
         saveTraceEntry();
     }
 
-    private void syncPhase() {
-        population.removeIf(p -> !paddedRect.contains(p.getPosition()));
+    private void syncPhase() throws InterruptedException {
+        population.removeIf(p -> !realRect.contains(p.getPosition()));
 
-        CountDownLatch outgoingLatch = new CountDownLatch(outgoing.size());
-
-        for (var out : outgoing.entrySet()) {
-            try {
-                var outgoingOverlapOurs = out.getKey().paddedRect.intersect(realRect);
-                Snapshot snap = new Snapshot(
-                    population.stream()
-                            .filter(p -> outgoingOverlapOurs.contains(p.getPosition()))
-                            .collect(Collectors.toList())
-                );
-                CountdownSnapshot countdownSnap = new CountdownSnapshot(snap, outgoingLatch);
-                out.getValue().put(countdownSnap);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
-            }
-        }
-        
-        for (var in : incoming.values()) {
-            try {
-                CountdownSnapshot inSnap = in.take();
-                applySnapshot(inSnap.snapshot);
-                inSnap.ackLatch.countDown();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
-            }
+        for (var outChannel : outgoingChannels) {
+            var toPatch = outChannel.getPatch();
+            var overlap = toPatch.paddedRect.intersect(realRect);
+            var patchData = population.stream()
+                .filter(p -> overlap.contains(p.getPosition()))
+                .map(p -> p.clone(toPatch))
+                .collect(Collectors.toList());
+            outChannel.put(patchData);
         }
 
-        // now we wait until everyone has actually received data
-        try {
-            outgoingLatch.await();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return;
-        }
-    }
-
-    private void applySnapshot(Snapshot snap) {
-        for (Person p : snap.people) {
-            // if (paddedRect.contains(p.getPosition())) {
-            population.removeIf(x -> x.getId() == p.getId());
-            population.add(p.clone(this));
-            // }
+        for (var inChannel : incomingChannels) {
+            var incomingPeople = inChannel.get();
+            population.addAll(incomingPeople);
         }
     }
 
@@ -154,6 +123,14 @@ public class Patch implements Runnable, Context {
         }
 
         while (tick < scenario.getTicks()) {
+            if (tick !=0 && tick % k == 0) {
+                try {
+                    syncPhase();
+                } catch (InterruptedException e) {
+                    throw new RuntimeException(e);
+                }
+            }
+
             // System.out.printf("Patch %d simulating tick %d.\n", patchId, tick);
             validator.onPatchTick(tick, patchId);
 
@@ -176,9 +153,6 @@ public class Patch implements Runnable, Context {
                     }
                 }
             }
-
-            if ((tick+1) % k == 0) syncPhase();
-
             saveTraceEntry();
             tick++;
         }
