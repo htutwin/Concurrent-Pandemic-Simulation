@@ -1,38 +1,23 @@
 package com.pseuco.cp25.simulation.rocket;
 
-import java.io.EOFException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.Condition;
-import java.util.concurrent.locks.ReentrantLock;
-
-import com.pseuco.cp25.model.InfectionState;
 import com.pseuco.cp25.model.Output;
-import com.pseuco.cp25.model.Parameters;
-import com.pseuco.cp25.model.Partition;
 import com.pseuco.cp25.model.PersonInfo;
-import com.pseuco.cp25.model.Query;
 import com.pseuco.cp25.model.Rectangle;
 import com.pseuco.cp25.model.Scenario;
 import com.pseuco.cp25.model.Statistics;
 import com.pseuco.cp25.model.TraceEntry;
 import com.pseuco.cp25.model.XY;
 
-import com.pseuco.cp25.simulation.common.Context;
 import com.pseuco.cp25.simulation.common.Person;
 import com.pseuco.cp25.simulation.common.Simulation;
-import com.pseuco.cp25.simulation.rocket.Utils;
 import com.pseuco.cp25.validator.InsufficientPaddingException;
 import com.pseuco.cp25.validator.Validator;
 
@@ -45,6 +30,7 @@ import com.pseuco.cp25.validator.Validator;
  */
 public class Rocket implements Simulation {
     private final Scenario scenario;
+    private final Validator validator;
     private final int k, padding;
     private final List<Patch> patches = new ArrayList<>();
     private final Map<String, List<Statistics>> statistics = new HashMap<>();
@@ -52,13 +38,21 @@ public class Rocket implements Simulation {
     public Rocket(Scenario scenario, int padding, Validator validator) throws InsufficientPaddingException {
         this.scenario = scenario;
         this.padding = padding;
-        this.k = calculateMaxK( padding, scenario.getParameters().getInfectionRadius(), scenario.getParameters().getIncubationTime()
-        );
+        this.validator = validator;
+        this.k = calculateMaxK(padding,
+            scenario.getParameters().getInfectionRadius(), scenario.getParameters().getIncubationTime());
+        initializeStatistics();
+        initializePatches();
+    }
 
+    private void initializeStatistics() {
         for (String q : scenario.getQueries().keySet()) {
             statistics.put(q, new ArrayList<>());
         }
+    }
 
+    private void initializePatches() {
+        // First we create patches and calculate correct padding for each
         int patchId = 0;
         var patchesIterator = Utils.getPatches(scenario);
         XY gridSize = scenario.getGridSize();
@@ -68,6 +62,7 @@ public class Rocket implements Simulation {
             patches.add(new Patch(patchId++, k, realRect, paddedRect, scenario, validator));
         }
 
+        // Create actual person instances based on simulation data with no context yet
         List<Person> personList = new ArrayList<>();
         for (PersonInfo info : scenario.getPopulation()) {
             personList.add(
@@ -79,26 +74,35 @@ public class Rocket implements Simulation {
             List<Patch> patchNeighbours = new ArrayList<>();
             for (Patch otherPatch : patches) {
                 if (otherPatch == patch) continue;
+                // If this and other patch are neighbours
                 if (patch.getPaddedRect().overlaps(otherPatch.getRealRect())) {
+                    // Find their overlap and check if anything from inside the other patch
+                    // can reach inside our patch (so from shared to patch.getRealRect())
                     Rectangle shared = patch.getPaddedRect().intersect(otherPatch.getRealRect());
                     if (com.pseuco.cp25.simulation.common.Utils
                             .mayPropagateFrom(scenario, shared, patch.getRealRect())) {
+                        // If so, they are neighbours and should communicate
                         patchNeighbours.add(otherPatch);
                     }
                 }
             }
+            // Set up the patch from the list of all people (filtered later) and neighbours
             patch.setup(personList, patchNeighbours);
         }
     }
 
     @Override
     public void run() {
+        // Create a fixed thread pool to run all patches (as they extend Runnable)
         ExecutorService executor = Executors.newFixedThreadPool(patches.size());
         try {
             List<Future<?>> futures = new ArrayList<>();
+            // Run all patches asynchronously
             for (Patch p : patches) {
                 futures.add(executor.submit(p));
             }
+
+            // Wait for all to finish
             for (Future<?> f : futures) {
                 f.get();
             }
@@ -112,6 +116,7 @@ public class Rocket implements Simulation {
     @Override
     public Output getOutput() {
         List<TraceEntry> trace = new ArrayList<>();
+        // Build a reference list to sort people in the same order they were in the population
         Map<String, Integer> nameToIndex = new HashMap<>();
         var referenceList = scenario.getPopulation();
         for (int i = 0; i < referenceList.size(); i++) {
@@ -119,6 +124,7 @@ public class Rocket implements Simulation {
         }
         
         if (scenario.getTrace()) {
+            // Collect local traces from all patches and merge them together 
             for (int t = 0; t < scenario.getTicks() + 1; t++) {
                 List<PersonInfo> tracePersons = new ArrayList<>();
                 for (Patch patch : patches) {
@@ -132,6 +138,7 @@ public class Rocket implements Simulation {
             }
         }
 
+        // Collect and merge statistics from all patches
         for (String key : statistics.keySet()) {
             List<Statistics> merged = new ArrayList<>();
             for (int t = 0; t < scenario.getTicks() + 1; t++) {
@@ -154,9 +161,12 @@ public class Rocket implements Simulation {
         return new Output(scenario, trace, statistics);
     }
 
+    /* Use linear search to calculate max allowed K given padding */
     private int calculateMaxK(int padding, int radius, int incubation)
             throws InsufficientPaddingException {
+        // K is at most padding (e.g. spread of 1 per tick)
         for (int k = padding; k >= 1; k--) {
+            // Count down and stop as soon as our spread is less equal than padding
             int infSteps = ((k - 1) / incubation + 1);
             int spread = 2 * k + infSteps * radius;
             if (spread <= padding) {

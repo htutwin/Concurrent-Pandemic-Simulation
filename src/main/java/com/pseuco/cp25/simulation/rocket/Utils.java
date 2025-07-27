@@ -10,8 +10,8 @@ import com.pseuco.cp25.model.XY;
  * Some useful utilities for the concurrent implementation.
  */
 public class Utils {
-
-    static Rectangle getPaddedRectangle(Rectangle base, int padding, XY gridSize) {
+    /* Returns a rectangle with added padding respecting the maximum grid size */
+    public static Rectangle getPaddedRectangle(Rectangle base, int padding, XY gridSize) {
         XY topLeft = base.getTopLeft();
         XY bottomRight = base.getBottomRight();
         XY topLeftPad = new XY(
