@@ -128,7 +128,7 @@ public class Rocket implements Simulation {
             for (int t = 0; t < scenario.getTicks() + 1; t++) {
                 List<PersonInfo> tracePersons = new ArrayList<>();
                 for (Patch patch : patches) {
-                    tracePersons.addAll(patch.traceEntries.get(t).getPopulation());
+                    tracePersons.addAll(patch.getTraceEntries().get(t).getPopulation());
                 }
                 tracePersons.sort(
                     Comparator.comparingInt(p -> nameToIndex.get(p.getName()))
@@ -144,7 +144,7 @@ public class Rocket implements Simulation {
             for (int t = 0; t < scenario.getTicks() + 1; t++) {
                 long sus = 0, inf = 0, ifs = 0, recov = 0;
                 for (Patch patch : patches) {
-                    List<Statistics> localStats = patch.localStatistics.get(key);
+                    List<Statistics> localStats = patch.getStatistics().get(key);
                     if (t < localStats.size()) {
                         Statistics st = localStats.get(t);
                         sus += st.getSusceptible();

@@ -29,8 +29,8 @@ public class Patch implements Runnable, Context {
     private int tick = 0;
 
     // Statistics data
-    public final List<TraceEntry> traceEntries = new ArrayList<>();
-    public final Map<String, List<Statistics>> localStatistics = new HashMap<>();
+    private final List<TraceEntry> traceEntries = new ArrayList<>();
+    private final Map<String, List<Statistics>> localStatistics = new HashMap<>();
 
     private static PersonIDComparator personComparator = new PersonIDComparator();     
 
@@ -140,6 +140,14 @@ public class Patch implements Runnable, Context {
 
     public Rectangle getPaddedRect() {
         return paddedRect;
+    }
+
+    public List<TraceEntry> getTraceEntries() {
+        return traceEntries;
+    }
+
+    public Map<String, List<Statistics>> getStatistics() {
+        return localStatistics;
     }
 
     private void syncWithNeighbours() throws InterruptedException {
