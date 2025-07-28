@@ -102,7 +102,7 @@ public class Rocket implements Simulation {
                 futures.add(executor.submit(p));
             }
 
-            // Wait for all to finish
+            // Wait for all patches to finish running
             for (Future<?> f : futures) {
                 f.get();
             }
